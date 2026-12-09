@@ -16,3 +16,7 @@ tools/__pycache__/
 # OS/editor
 Thumbs.db
 .DS_Store
+
+# local git debug output
+tools/gitout.txt
+tools/giterr.txt
