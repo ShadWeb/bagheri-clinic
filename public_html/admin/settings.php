@@ -1,0 +1,361 @@
+<?php
+declare(strict_types=1);
+require __DIR__ . '/../_core/bootstrap.php';
+require __DIR__ . '/../_core/admin_layout.php';
+require_admin();
+
+$errors = [];
+$isPostSave = is_post() && (string) ($_POST['action'] ?? '') === 'save';
+
+$daysOrder = [6 => 'شنبه', 0 => 'یکشنبه', 1 => 'دوشنبه', 2 => 'سه‌شنبه', 3 => 'چهارشنبه', 4 => 'پنجشنبه', 5 => 'جمعه'];
+$weeklyForm = $isPostSave ? ($_POST['wh'] ?? []) : weekly_hours_array();
+
+$rangeValue = static function (int $day, int $index): array {
+    global $weeklyForm;
+    $row = $weeklyForm[$day][$index] ?? [];
+    if (!is_array($row)) {
+        return ['', ''];
+    }
+    $start = (string) ($row['start'] ?? $row[0] ?? '');
+    $end = (string) ($row['end'] ?? $row[1] ?? '');
+    return [$start, $end];
+};
+
+if (is_post()) {
+    admin_require_post();
+    $action = (string) ($_POST['action'] ?? '');
+
+    if ($action === 'save') {
+        $new = [];
+
+        $textKeys = ['name_fa', 'doctor_name', 'specialty_fa', 'address_fa', 'phone1_fa', 'phone2_fa', 'hours_text_fa', 'map_query', 'seo_title', 'seo_description'];
+        foreach ($textKeys as $key) {
+            $new[$key] = normalize_text((string) ($_POST[$key] ?? ''), $key === 'seo_description' ? 300 : 190);
+        }
+        if (mb_strlen($new['name_fa'], 'UTF-8') < 3) {
+            $errors['name_fa'] = 'نام کلینیک را وارد کنید.';
+        }
+        if (mb_strlen($new['doctor_name'], 'UTF-8') < 3) {
+            $errors['doctor_name'] = 'نام پزشک را وارد کنید.';
+        }
+
+        foreach (['phone1', 'phone2'] as $phoneKey) {
+            $raw = normalize_phone((string) ($_POST[$phoneKey] ?? ''));
+            if ($raw !== '' && !preg_match('/^0\d{9,11}$/', $raw)) {
+                $errors[$phoneKey] = 'شماره را با کد شهر یا موبایل، مثلاً ۰۲۱۱۲۳۴۵۶۷۸ وارد کنید.';
+                $raw = (string) ($_POST[$phoneKey] ?? '');
+            }
+            $new[$phoneKey] = $raw;
+            $faKey = $phoneKey . '_fa';
+            if ($new[$faKey] === '' && $raw !== '') {
+                $new[$faKey] = fa_digits($raw);
+            }
+        }
+        if ($new['phone1'] === '' && $new['phone1_fa'] === '') {
+            $new['phone1_fa'] = '۰۲۱-XXXXXXXX';
+        }
+
+        $wa = normalize_phone((string) ($_POST['whatsapp'] ?? ''));
+        if ($wa !== '') {
+            if (str_starts_with($wa, '0')) {
+                $wa = '98' . substr($wa, 1);
+            }
+            if (!preg_match('/^98\d{10}$/', $wa)) {
+                $errors['whatsapp'] = 'شماره واتساپ را با موبایل ۰۹... یا +۹۸... وارد کنید.';
+            }
+        }
+        $new['whatsapp'] = $wa;
+
+        $instagram = trim((string) ($_POST['instagram'] ?? ''));
+        if ($instagram !== '') {
+            if (preg_match('/^https?:\/\//i', $instagram)) {
+                if (!filter_var($instagram, FILTER_VALIDATE_URL)) {
+                    $errors['instagram'] = 'آدرس اینستاگرام معتبر نیست.';
+                }
+            } else {
+                $handle = ltrim($instagram, '@');
+                if (!preg_match('/^[A-Za-z0-9._]{2,30}$/', $handle)) {
+                    $errors['instagram'] = 'شناسه یا آدرس اینستاگرام معتبر نیست.';
+                } else {
+                    $instagram = 'https://instagram.com/' . $handle;
+                }
+            }
+        }
+        $new['instagram'] = $instagram;
+
+        $latRaw = trim(en_digits((string) ($_POST['lat'] ?? '')));
+        $lngRaw = trim(en_digits((string) ($_POST['lng'] ?? '')));
+        if ($latRaw !== '' || $lngRaw !== '') {
+            if (!is_numeric($latRaw) || !is_numeric($lngRaw)) {
+                $errors['lat'] = 'عرض و طول جغرافیایی باید عدد باشند.';
+            } else {
+                $lat = (float) $latRaw;
+                $lng = (float) $lngRaw;
+                if ($lat < -90 || $lat > 90 || $lng < -180 || $lng > 180) {
+                    $errors['lat'] = 'مختصات خارج از محدوده معتبر است.';
+                } elseif (abs($lat) < 0.0001 && abs($lng) < 0.0001) {
+                    $errors['lat'] = 'مختصات نمی‌تواند صفر باشد.';
+                }
+            }
+        }
+        $new['lat'] = is_numeric($latRaw) ? (string) (float) $latRaw : '';
+        $new['lng'] = is_numeric($lngRaw) ? (string) (float) $lngRaw : '';
+
+        $new['council_code'] = preg_replace('/\D/', '', en_digits((string) ($_POST['council_code'] ?? ''))) ?? '';
+
+        $slot = (int) ($_POST['slot_minutes'] ?? 30);
+        if ($slot < 10 || $slot > 120) {
+            $errors['slot_minutes'] = 'طول هر نوبت باید بین ۱۰ تا ۱۲۰ دقیقه باشد.';
+        }
+        $new['slot_minutes'] = (string) $slot;
+
+        $maxDays = (int) ($_POST['max_days_ahead'] ?? 30);
+        if ($maxDays < 1 || $maxDays > 180) {
+            $errors['max_days_ahead'] = 'بازه رزرو باید بین ۱ تا ۱۸۰ روز باشد.';
+        }
+        $new['max_days_ahead'] = (string) $maxDays;
+
+        $breakStart = trim((string) ($_POST['break_start'] ?? ''));
+        $breakEnd = trim((string) ($_POST['break_end'] ?? ''));
+        if (($breakStart === '') !== ($breakEnd === '')) {
+            $errors['break_start'] = 'شروع و پایان استراحت را با هم وارد کنید یا هر دو را خالی بگذارید.';
+        } elseif ($breakStart !== '') {
+            $bs = time_to_min($breakStart);
+            $be = time_to_min($breakEnd);
+            if ($bs === null || $be === null) {
+                $errors['break_start'] = 'ساعت استراحت معتبر نیست.';
+            } elseif ($be <= $bs) {
+                $errors['break_start'] = 'پایان استراحت باید بعد از شروع آن باشد.';
+            }
+        }
+        $new['break_start'] = $breakStart;
+        $new['break_end'] = $breakEnd;
+
+        // Weekly hours: each day may hold up to two ranges.
+        $weeklyOut = [];
+        foreach ($daysOrder as $day => $label) {
+            $ranges = [];
+            for ($index = 0; $index < 2; $index++) {
+                [$start, $end] = $rangeValue($day, $index);
+                $start = trim($start);
+                $end = trim($end);
+                if ($start === '' && $end === '') {
+                    continue;
+                }
+                $sm = time_to_min($start);
+                $em = time_to_min($end);
+                if ($sm === null || $em === null) {
+                    $errors['weekly'] = 'ساعت‌های کاری «' . $label . '» معتبر نیست. قالب HH:MM را رعایت کنید.';
+                    continue;
+                }
+                if ($em <= $sm) {
+                    $errors['weekly'] = 'در «' . $label . '» پایان هر بازه باید بعد از شروع آن باشد.';
+                    continue;
+                }
+                $ranges[] = [$start, $end];
+            }
+            $weeklyOut[(string) $day] = $ranges;
+        }
+        if ($weeklyOut && !array_filter($weeklyOut)) {
+            $errors['weekly'] = 'حداقل یک روز کاری با ساعت مشخص لازم است.';
+        }
+
+        if (!$errors) {
+            try {
+                foreach ($new as $key => $value) {
+                    setting_set($key, (string) $value);
+                }
+                foreach (['address_pending', 'hours_pending', 'council_code_verified', 'show_council_code'] as $flag) {
+                    setting_set($flag, !empty($_POST[$flag]) ? '1' : '0');
+                }
+                setting_set('weekly_hours', json_encode($weeklyOut, JSON_UNESCAPED_UNICODE));
+                flash_set('success', 'تنظیمات ذخیره شد.');
+                redirect('settings.php');
+            } catch (Throwable $e) {
+                app_log('error', 'settings save failed', ['error' => $e->getMessage()]);
+                $errors['general'] = 'ذخیره تنظیمات انجام نشد.';
+            }
+        }
+    }
+
+    if ($action === 'dayoff_add') {
+        $date = en_digits(trim((string) ($_POST['date'] ?? '')));
+        $reason = normalize_text((string) ($_POST['reason'] ?? ''), 190);
+        if (!valid_gregorian_date($date)) {
+            flash_set('error', 'تاریخ تعطیلی معتبر نیست.');
+        } else {
+            try {
+                $stmt = db()->prepare('INSERT INTO days_off (date, reason) VALUES (?, ?)');
+                $stmt->execute([$date, $reason !== '' ? $reason : null]);
+                flash_set('success', 'روز تعطیل اضافه شد: ' . fa_date($date, true));
+            } catch (PDOException $e) {
+                flash_set('error', 'این تاریخ قبلاً به‌عنوان تعطیلی ثبت شده است.');
+            }
+        }
+        redirect('settings.php#dayoff');
+    }
+
+    if ($action === 'dayoff_delete') {
+        $date = en_digits(trim((string) ($_POST['date'] ?? '')));
+        if (valid_gregorian_date($date)) {
+            try {
+                $stmt = db()->prepare('DELETE FROM days_off WHERE date = ?');
+                $stmt->execute([$date]);
+                flash_set('success', 'تعطیلی ' . fa_date($date) . ' حذف شد.');
+            } catch (Throwable $e) {
+                flash_set('error', 'حذف تعطیلی انجام نشد.');
+            }
+        }
+        redirect('settings.php#dayoff');
+    }
+}
+
+$isSavePost = is_post() && (string) ($_POST['action'] ?? '') === 'save';
+$val = static function (string $key, string $default = '') use ($isSavePost): string {
+    if ($isSavePost) {
+        return trim((string) ($_POST[$key] ?? ''));
+    }
+    return (string) setting($key, $default);
+};
+$boolVal = static function (string $key, bool $default = false) use ($isSavePost): bool {
+    return $isSavePost ? !empty($_POST[$key]) : setting_bool($key, $default);
+};
+
+$daysOff = [];
+try {
+    $daysOff = db()->query('SELECT date, reason FROM days_off ORDER BY date ASC')->fetchAll();
+} catch (Throwable $e) {
+    $daysOff = [];
+}
+
+admin_head('تنظیمات', 'settings.php');
+admin_flash();
+?>
+<div class="page-head">
+  <div>
+    <h1>تنظیمات</h1>
+    <p>اطلاعات تماس، ساعت کاری، رزرو و سئو. تغییرات بلافاصله در سایت اعمال می‌شود.</p>
+  </div>
+</div>
+
+<?php if ($errors): ?>
+<div class="flash error" role="alert"><?php foreach ($errors as $message): ?><div><?= e($message) ?></div><?php endforeach; ?></div>
+<?php endif; ?>
+
+<?php if ($isSavePost): ?><div class="flash info">تغییرات به‌دلیل خطاهای بالا ذخیره نشد؛ مقادیر واردشده حفظ شده‌اند.</div><?php endif; ?>
+
+<form method="post" action="settings.php">
+  <?= csrf_field() ?>
+  <input type="hidden" name="action" value="save">
+
+  <div class="card">
+    <h2>اطلاعات کلینیک</h2>
+    <div class="grid2">
+      <label class="field"><span>نام کلینیک</span><input name="name_fa" required maxlength="190" value="<?= e($val('name_fa', 'کلینیک دندانپزشکی دکتر رضا باقری')) ?>"></label>
+      <label class="field"><span>نام پزشک</span><input name="doctor_name" required maxlength="120" value="<?= e($val('doctor_name', 'دکتر رضا باقری')) ?>"></label>
+      <label class="field"><span>تخصص / شعار کوتاه</span><input name="specialty_fa" maxlength="190" value="<?= e($val('specialty_fa', 'دندانپزشکی تخصصی و زیبایی')) ?>"></label>
+      <label class="field"><span>عبارت ساعت کاری (متن نمایشی)</span><input name="hours_text_fa" maxlength="190" value="<?= e($val('hours_text_fa')) ?>"></label>
+    </div>
+    <label class="field"><span>نشانی</span><input name="address_fa" maxlength="190" value="<?= e($val('address_fa')) ?>"></label>
+    <label class="checkline"><input type="checkbox" name="address_pending" value="1" <?= $boolVal('address_pending', true) ? 'checked' : '' ?>> نشانی هنوز تأیید نشده است (برچسب «در انتظار تأیید» نمایش داده شود)</label>
+    <label class="checkline"><input type="checkbox" name="hours_pending" value="1" <?= $boolVal('hours_pending', true) ? 'checked' : '' ?>> ساعت کاری هنوز تأیید نشده است</label>
+
+    <div class="grid2" style="margin-top:10px">
+      <label class="field"><span>تلفن ۱ (نمایشی)</span><input name="phone1_fa" maxlength="30" value="<?= e($val('phone1_fa', '۰۲۱-XXXXXXXX')) ?>"></label>
+      <label class="field"><span>تلفن ۱ (برای لینک تماس)</span><input name="phone1" dir="ltr" maxlength="20" placeholder="02112345678" value="<?= e($val('phone1')) ?>"></label>
+      <label class="field"><span>تلفن ۲ (نمایشی)</span><input name="phone2_fa" maxlength="30" value="<?= e($val('phone2_fa')) ?>"></label>
+      <label class="field"><span>تلفن ۲ (برای لینک تماس)</span><input name="phone2" dir="ltr" maxlength="20" value="<?= e($val('phone2')) ?>"></label>
+      <label class="field"><span>واتساپ (۰۹... یا +۹۸...)</span><input name="whatsapp" dir="ltr" maxlength="20" value="<?= e($val('whatsapp')) ?>"><span class="hint">به‌صورت خودکار با کد کشور ۹۸ ذخیره می‌شود.</span></label>
+      <label class="field"><span>اینستاگرام (آدرس یا @شناسه)</span><input name="instagram" dir="ltr" maxlength="120" value="<?= e($val('instagram')) ?>"></label>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>موقعیت روی نقشه</h2>
+    <div class="grid2">
+      <label class="field"><span>عرض جغرافیایی (lat)</span><input name="lat" dir="ltr" inputmode="decimal" placeholder="35.7218454" value="<?= e($val('lat')) ?>"></label>
+      <label class="field"><span>طول جغرافیایی (lng)</span><input name="lng" dir="ltr" inputmode="decimal" placeholder="51.3426007" value="<?= e($val('lng')) ?>"></label>
+    </div>
+    <label class="field"><span>عبارت جستجوی نقشه</span><input name="map_query" maxlength="190" value="<?= e($val('map_query')) ?>"><span class="hint">اگر مختصات خالی باشد، دکمه‌های گوگل‌مپ/نشان/بلد از این عبارت استفاده می‌کنند.</span></label>
+    <div class="alert info">تا زمانی که مختصات وارد نشود، دکمه «نمایش نقشه» در سایت غیرفعال است و فقط لینک جستجو نمایش داده می‌شود.</div>
+  </div>
+
+  <div class="card">
+    <h2>ساعت کاری هفتگی</h2>
+    <p class="hint">هر روز حداکثر دو بازه. برای تعطیلی روز، هر دو بازه را خالی بگذارید. قالب: HH:MM (مثلاً 12:00).</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>روز</th><th>بازه ۱ — شروع</th><th>بازه ۱ — پایان</th><th>بازه ۲ — شروع</th><th>بازه ۲ — پایان</th></tr></thead>
+        <tbody>
+        <?php foreach ($daysOrder as $day => $label): ?>
+          <?php [$s1, $e1] = $rangeValue($day, 0); [$s2, $e2] = $rangeValue($day, 1); ?>
+          <tr>
+            <td><b><?= e($label) ?></b></td>
+            <td><input type="time" name="wh[<?= $day ?>][0][start]" value="<?= e($s1) ?>"></td>
+            <td><input type="time" name="wh[<?= $day ?>][0][end]" value="<?= e($e1) ?>"></td>
+            <td><input type="time" name="wh[<?= $day ?>][1][start]" value="<?= e($s2) ?>"></td>
+            <td><input type="time" name="wh[<?= $day ?>][1][end]" value="<?= e($e2) ?>"></td>
+          </tr>
+        <?php endforeach; ?>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="grid3" style="margin-top:16px">
+      <label class="field"><span>طول هر نوبت (دقیقه)</span><input type="number" name="slot_minutes" min="10" max="120" step="5" value="<?= e($val('slot_minutes', '30')) ?>"></label>
+      <label class="field"><span>شروع استراحت</span><input type="time" name="break_start" value="<?= e($val('break_start')) ?>"></label>
+      <label class="field"><span>پایان استراحت</span><input type="time" name="break_end" value="<?= e($val('break_end')) ?>"></label>
+      <label class="field"><span>حداکثر روز آینده برای رزرو</span><input type="number" name="max_days_ahead" min="1" max="180" value="<?= e($val('max_days_ahead', '30')) ?>"></label>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>کد نظام پزشکی</h2>
+    <div class="grid2">
+      <label class="field"><span>کد نظام پزشکی</span><input name="council_code" dir="ltr" maxlength="12" value="<?= e($val('council_code', '58843')) ?>"></label>
+      <div>
+        <label class="checkline"><input type="checkbox" name="council_code_verified" value="1" <?= $boolVal('council_code_verified') ? 'checked' : '' ?>> صحت کد و انتساب آن به پزشک تأیید شده است</label>
+        <label class="checkline"><input type="checkbox" name="show_council_code" value="1" <?= $boolVal('show_council_code') ? 'checked' : '' ?>> نمایش کد در فوتر سایت</label>
+      </div>
+    </div>
+    <div class="alert">تا زمانی که هر دو گزینه تأیید نشوند، کد در سایت نمایش داده نمی‌شود.</div>
+  </div>
+
+  <div class="card">
+    <h2>سئو</h2>
+    <label class="field"><span>عنوان صفحه</span><input name="seo_title" maxlength="190" value="<?= e($val('seo_title')) ?>"></label>
+    <label class="field"><span>توضیح متا</span><textarea name="seo_description" maxlength="300" rows="3"><?= e($val('seo_description')) ?></textarea></label>
+  </div>
+
+  <button class="abtn primary" type="submit" style="min-height:48px;padding-inline:28px">ذخیره همه تنظیمات</button>
+</form>
+
+<div class="card" id="dayoff">
+  <h2>روزهای تعطیل</h2>
+  <p class="hint">در این تاریخ‌ها رزرو آنلاین بسته می‌شود.</p>
+  <form method="post" action="settings.php" class="filter-form">
+    <?= csrf_field() ?>
+    <input type="hidden" name="action" value="dayoff_add">
+    <label class="field"><span>تاریخ (میلادی)</span><input type="date" name="date" required data-jalali></label>
+    <label class="field"><span>علت (اختیاری)</span><input name="reason" maxlength="190" placeholder="تعطیل رسمی"></label>
+    <button class="abtn primary" type="submit">افزودن تعطیلی</button>
+  </form>
+  <?php if (!$daysOff): ?>
+    <div class="empty">تعطیلی ثبت نشده است.</div>
+  <?php else: ?>
+    <div class="dayoff-list">
+      <?php foreach ($daysOff as $dayOff): ?>
+        <span class="dayoff">
+          <?= e(fa_date((string) $dayOff['date'], true)) ?><?= !empty($dayOff['reason']) ? ' — ' . e($dayOff['reason']) : '' ?>
+          <form method="post" action="settings.php" style="display:inline">
+            <?= csrf_field() ?>
+            <input type="hidden" name="action" value="dayoff_delete">
+            <input type="hidden" name="date" value="<?= e($dayOff['date']) ?>">
+            <button type="submit" aria-label="حذف تعطیلی" data-confirm="این تعطیلی حذف شود؟">×</button>
+          </form>
+        </span>
+      <?php endforeach; ?>
+    </div>
+  <?php endif; ?>
+</div>
+<?php admin_foot(); ?>

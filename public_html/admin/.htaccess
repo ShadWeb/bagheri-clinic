@@ -1,0 +1,4 @@
+# Admin area: keep it out of search engines even if linked.
+<IfModule mod_headers.c>
+    Header always set X-Robots-Tag "noindex, nofollow, noarchive"
+</IfModule>

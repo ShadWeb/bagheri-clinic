@@ -1,0 +1,341 @@
+<?php
+declare(strict_types=1);
+require __DIR__ . '/../_core/bootstrap.php';
+require __DIR__ . '/../_core/admin_layout.php';
+require_admin();
+
+$errors = [];
+$old = [];
+$today = date('Y-m-d');
+
+/* ------------------------------------------------------------------ actions */
+if (is_post()) {
+    admin_require_post();
+    $action = (string) ($_POST['action'] ?? '');
+    $return = admin_safe_return('appointments.php');
+
+    if ($action === 'status') {
+        $id = (int) ($_POST['id'] ?? 0);
+        $status = (string) ($_POST['status'] ?? '');
+        if ($id <= 0 || !in_array($status, ['pending', 'confirmed', 'done', 'cancelled'], true)) {
+            flash_set('error', 'درخواست نامعتبر است.');
+            redirect($return);
+        }
+        $appointment = find_appointment($id);
+        if (!$appointment) {
+            flash_set('error', 'نوبت پیدا نشد.');
+            redirect($return);
+        }
+        if ($appointment['status'] !== $status) {
+            try {
+                if ($status === 'cancelled') {
+                    $stmt = db()->prepare("UPDATE appointments SET status = 'cancelled', active_flag = NULL WHERE id = ?");
+                    $stmt->execute([$id]);
+                    app_log('info', 'appointment cancelled by admin', ['id' => $id]);
+                } else {
+                    $stmt = db()->prepare('UPDATE appointments SET status = ?, active_flag = 1 WHERE id = ?');
+                    $stmt->execute([$status, $id]);
+                }
+                flash_set('success', 'وضعیت نوبت به «' . appointment_status_fa($status) . '» تغییر کرد.');
+            } catch (PDOException $e) {
+                $duplicate = $e->getCode() === '23000' || stripos($e->getMessage(), 'UNIQUE') !== false || stripos($e->getMessage(), 'Duplicate') !== false;
+                if ($duplicate) {
+                    flash_set('error', 'این ساعت در همین تاریخ نوبت فعال دیگری دارد؛ ابتدا آن نوبت را لغو کنید.');
+                } else {
+                    app_log('error', 'appointment status update failed', ['id' => $id, 'error' => $e->getMessage()]);
+                    flash_set('error', 'تغییر وضعیت انجام نشد.');
+                }
+            }
+        }
+        redirect($return);
+    }
+
+    if ($action === 'delete') {
+        $id = (int) ($_POST['id'] ?? 0);
+        $appointment = $id > 0 ? find_appointment($id) : null;
+        if (!$appointment) {
+            flash_set('error', 'نوبت پیدا نشد.');
+        } elseif ($appointment['status'] !== 'cancelled') {
+            flash_set('error', 'برای حفظ سابقه، ابتدا نوبت را لغو کنید و سپس حذف کنید.');
+        } else {
+            try {
+                $stmt = db()->prepare('DELETE FROM appointments WHERE id = ?');
+                $stmt->execute([$id]);
+                flash_set('success', 'نوبت لغوشده حذف شد.');
+                app_log('info', 'appointment deleted by admin', ['id' => $id]);
+            } catch (Throwable $e) {
+                app_log('error', 'appointment delete failed', ['id' => $id, 'error' => $e->getMessage()]);
+                flash_set('error', 'حذف انجام نشد.');
+            }
+        }
+        redirect($return);
+    }
+
+    if ($action === 'create') {
+        $old = $_POST;
+        $result = create_appointment([
+            'name'       => (string) ($_POST['name'] ?? ''),
+            'phone'      => (string) ($_POST['phone'] ?? ''),
+            'service_id' => (int) ($_POST['service_id'] ?? 0),
+            'date'       => (string) ($_POST['date'] ?? ''),
+            'time'       => (string) ($_POST['time'] ?? ''),
+            'note'       => (string) ($_POST['note'] ?? ''),
+        ], 'admin', (string) ($_POST['status'] ?? 'confirmed'), true);
+
+        if ($result['ok']) {
+            $created = $result['appointment'] ?? [];
+            flash_set('success', 'نوبت دستی برای «' . ($created['name'] ?? ($_POST['name'] ?? '')) . '» ثبت شد.');
+            redirect('appointments.php');
+        }
+        $errors = $result['errors'] ?? ['general' => 'ثبت نوبت انجام نشد.'];
+        $errorText = implode(' ', array_values($errors));
+        if (in_array($result['code'] ?? 0, [409, 422], true)) {
+            // Keep the form open with inline errors instead of redirecting.
+        } else {
+            flash_set('error', $errorText !== '' ? $errorText : 'خطای سرور.');
+            redirect('appointments.php#new');
+        }
+    }
+}
+
+/* ------------------------------------------------------------------ filters */
+$statusFilter = (string) ($_GET['status'] ?? '');
+$from = en_digits(trim((string) ($_GET['from'] ?? '')));
+$to = en_digits(trim((string) ($_GET['to'] ?? '')));
+$q = normalize_text((string) ($_GET['q'] ?? ''), 60);
+$serviceFilter = (int) ($_GET['service'] ?? 0);
+$page = max(1, (int) ($_GET['page'] ?? 1));
+$perPage = 25;
+
+$allowedStatuses = ['pending', 'confirmed', 'done', 'cancelled'];
+if (!in_array($statusFilter, $allowedStatuses, true)) {
+    $statusFilter = '';
+}
+if (!valid_gregorian_date($from)) {
+    $from = '';
+}
+if (!valid_gregorian_date($to)) {
+    $to = '';
+}
+
+$where = [];
+$params = [];
+if ($statusFilter !== '') {
+    $where[] = 'a.status = ?';
+    $params[] = $statusFilter;
+}
+if ($from !== '') {
+    $where[] = 'a.slot_date >= ?';
+    $params[] = $from;
+}
+if ($to !== '') {
+    $where[] = 'a.slot_date <= ?';
+    $params[] = $to;
+}
+if ($serviceFilter > 0) {
+    $where[] = 'a.service_id = ?';
+    $params[] = $serviceFilter;
+}
+if ($q !== '') {
+    $where[] = '(a.name LIKE ? OR a.phone LIKE ?)';
+    $params[] = '%' . $q . '%';
+    $params[] = '%' . str_replace(' ', '', en_digits($q)) . '%';
+}
+$whereSql = $where ? implode(' AND ', $where) : '1=1';
+
+$totalRows = 0;
+$rows = [];
+$services = [];
+try {
+    $pdo = db();
+    $services = $pdo->query('SELECT id, title, is_active FROM services ORDER BY sort ASC, id ASC')->fetchAll();
+    $countStmt = $pdo->prepare("SELECT COUNT(*) FROM appointments a WHERE $whereSql");
+    $countStmt->execute($params);
+    $totalRows = (int) $countStmt->fetchColumn();
+
+    $offset = ($page - 1) * $perPage;
+    $sql = "SELECT a.*, s.title AS service_title
+            FROM appointments a LEFT JOIN services s ON s.id = a.service_id
+            WHERE $whereSql
+            ORDER BY a.slot_date DESC, a.slot_time DESC, a.id DESC
+            LIMIT $perPage OFFSET $offset";
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($params);
+    $rows = $stmt->fetchAll();
+} catch (Throwable $e) {
+    app_log('error', 'appointments list failed', ['error' => $e->getMessage()]);
+}
+$pages = max(1, (int) ceil($totalRows / $perPage));
+
+$queryBase = array_filter([
+    'status'  => $statusFilter,
+    'from'    => $from,
+    'to'      => $to,
+    'q'       => $q,
+    'service' => $serviceFilter ?: '',
+], static fn($v) => $v !== '' && $v !== 0);
+$returnQuery = 'appointments.php' . ($queryBase ? '?' . http_build_query($queryBase) : '');
+$pageUrl = static function (int $target) use ($queryBase): string {
+    $queryBase['page'] = $target;
+    return 'appointments.php?' . http_build_query($queryBase);
+};
+
+admin_head('نوبت‌ها', 'appointments.php');
+admin_flash();
+
+if ($errors): ?>
+<div class="flash error" role="alert">
+  <?php foreach ($errors as $message): ?><div><?= e($message) ?></div><?php endforeach; ?>
+</div>
+<?php endif; ?>
+
+<div class="page-head">
+  <div>
+    <h1>نوبت‌ها</h1>
+    <p><?= e(fa_digits($totalRows)) ?> نوبت با فیلتر فعلی</p>
+  </div>
+  <a class="abtn primary" href="#new">ثبت نوبت دستی</a>
+</div>
+
+<div class="card">
+  <form class="filter-form" method="get" action="appointments.php">
+    <label class="field"><span>وضعیت</span>
+      <select name="status">
+        <option value="">همه</option>
+        <?php foreach ($allowedStatuses as $option): ?>
+          <option value="<?= e($option) ?>" <?= $statusFilter === $option ? 'selected' : '' ?>><?= e(appointment_status_fa($option)) ?></option>
+        <?php endforeach; ?>
+      </select>
+    </label>
+    <label class="field"><span>از تاریخ (میلادی)</span><input type="date" name="from" value="<?= e($from) ?>"></label>
+    <label class="field"><span>تا تاریخ (میلادی)</span><input type="date" name="to" value="<?= e($to) ?>"></label>
+    <label class="field"><span>خدمت</span>
+      <select name="service">
+        <option value="">همه</option>
+        <?php foreach ($services as $service): ?>
+          <option value="<?= (int) $service['id'] ?>" <?= $serviceFilter === (int) $service['id'] ? 'selected' : '' ?>><?= e($service['title']) ?></option>
+        <?php endforeach; ?>
+      </select>
+    </label>
+    <label class="field"><span>جستجو (نام یا موبایل)</span><input type="search" name="q" value="<?= e($q) ?>" placeholder="مثلاً ۰۹۱۲…"></label>
+    <button class="abtn primary" type="submit">اعمال فیلتر</button>
+    <a class="abtn ghost" href="appointments.php">پاک کردن</a>
+  </form>
+</div>
+
+<div class="card">
+  <?php if (!$rows): ?>
+    <div class="empty">نوبتی با این فیلتر پیدا نشد.</div>
+  <?php else: ?>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr><th>#</th><th>تاریخ</th><th>ساعت</th><th>نام</th><th>موبایل</th><th>خدمت</th><th>وضعیت</th><th>منبع</th><th>اقدام</th></tr>
+        </thead>
+        <tbody>
+        <?php foreach ($rows as $row): ?>
+          <tr>
+            <td><?= e(fa_digits($row['id'])) ?></td>
+            <td><?= e(fa_date((string) $row['slot_date'], true)) ?></td>
+            <td><?= e(fa_digits(substr((string) $row['slot_time'], 0, 5))) ?></td>
+            <td>
+              <?= e($row['name']) ?>
+              <?php if (!empty($row['note'])): ?><br><small title="<?= e($row['note']) ?>">📝 <?= e(mb_substr((string) $row['note'], 0, 28, 'UTF-8')) ?><?= mb_strlen((string) $row['note'], 'UTF-8') > 28 ? '…' : '' ?></small><?php endif; ?>
+            </td>
+            <td dir="ltr"><a href="tel:<?= e($row['phone']) ?>"><?= e(fa_digits($row['phone'])) ?></a></td>
+            <td><?= e($row['service_title'] ?? '—') ?></td>
+            <td><?= admin_status_badge((string) $row['status']) ?></td>
+            <td><?= $row['source'] === 'admin' ? 'دستی' : 'آنلاین' ?></td>
+            <td>
+              <div class="actions">
+                <?php if ($row['status'] !== 'confirmed' && $row['status'] !== 'done'): ?>
+                  <?php foreach (['confirmed' => 'تأیید', 'done' => 'انجام'] as $newStatus => $label): ?>
+                  <form method="post" action="appointments.php">
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="action" value="status">
+                    <input type="hidden" name="id" value="<?= (int) $row['id'] ?>">
+                    <input type="hidden" name="status" value="<?= e($newStatus) ?>">
+                    <input type="hidden" name="return" value="<?= e($returnQuery) ?>">
+                    <button class="abtn sm <?= $newStatus === 'confirmed' ? 'primary' : '' ?>" type="submit"><?= e($label) ?></button>
+                  </form>
+                  <?php endforeach; ?>
+                <?php endif; ?>
+                <?php if ($row['status'] === 'pending'): ?>
+                  <form method="post" action="appointments.php">
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="action" value="status"><input type="hidden" name="id" value="<?= (int) $row['id'] ?>"><input type="hidden" name="status" value="cancelled"><input type="hidden" name="return" value="<?= e($returnQuery) ?>">
+                    <button class="abtn sm danger" type="submit" data-confirm="این نوبت لغو شود؟">لغو</button>
+                  </form>
+                <?php elseif ($row['status'] !== 'cancelled'): ?>
+                  <form method="post" action="appointments.php">
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="action" value="status"><input type="hidden" name="id" value="<?= (int) $row['id'] ?>"><input type="hidden" name="status" value="cancelled"><input type="hidden" name="return" value="<?= e($returnQuery) ?>">
+                    <button class="abtn sm danger" type="submit" data-confirm="این نوبت لغو شود؟">لغو</button>
+                  </form>
+                <?php else: ?>
+                  <form method="post" action="appointments.php">
+                    <?= csrf_field() ?>
+                    <input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="<?= (int) $row['id'] ?>"><input type="hidden" name="return" value="<?= e($returnQuery) ?>">
+                    <button class="abtn sm danger" type="submit" data-confirm="این نوبت لغوشده برای همیشه حذف شود؟">حذف</button>
+                  </form>
+                <?php endif; ?>
+                <a class="abtn sm ghost" href="https://wa.me/98<?= e(ltrim($row['phone'], '0')) ?>" target="_blank" rel="noopener">واتساپ</a>
+              </div>
+            </td>
+          </tr>
+        <?php endforeach; ?>
+        </tbody>
+      </table>
+    </div>
+
+    <?php if ($pages > 1): ?>
+      <nav class="pagination" aria-label="صفحه‌بندی">
+        <?php for ($i = 1; $i <= $pages; $i++): ?>
+          <?php if ($i === 1 || $i === $pages || abs($i - $page) <= 2): ?>
+            <?php if ($i === $page): ?>
+              <span class="cur"><?= e(fa_digits($i)) ?></span>
+            <?php else: ?>
+              <a href="<?= e($pageUrl($i)) ?>"><?= e(fa_digits($i)) ?></a>
+            <?php endif; ?>
+          <?php elseif (abs($i - $page) === 3): ?>
+            <span>…</span>
+          <?php endif; ?>
+        <?php endfor; ?>
+      </nav>
+    <?php endif; ?>
+  <?php endif; ?>
+</div>
+
+<div class="card" id="new">
+  <h2>ثبت نوبت دستی (تلفنی یا حضوری)</h2>
+  <p class="hint">تاریخ میلادی را انتخاب کنید؛ معادل شمسی زیر آن نمایش داده می‌شود. ساعت باید داخل ساعت کاری و آزاد باشد.</p>
+  <form method="post" action="appointments.php">
+    <?= csrf_field() ?>
+    <input type="hidden" name="action" value="create">
+    <div class="grid3">
+      <label class="field"><span>نام و نام خانوادگی</span><input name="name" required maxlength="80" value="<?= e($old['name'] ?? '') ?>"></label>
+      <label class="field"><span>موبایل</span><input name="phone" required inputmode="numeric" maxlength="14" dir="ltr" value="<?= e($old['phone'] ?? '') ?>"></label>
+      <label class="field"><span>خدمت</span>
+        <select name="service_id" required>
+          <option value="">انتخاب کنید</option>
+          <?php foreach ($services as $service): ?>
+            <?php if (empty($service['is_active'])) continue; ?>
+            <option value="<?= (int) $service['id'] ?>" <?= (int) ($old['service_id'] ?? 0) === (int) $service['id'] ? 'selected' : '' ?>><?= e($service['title']) ?></option>
+          <?php endforeach; ?>
+        </select>
+      </label>
+      <label class="field"><span>تاریخ (میلادی)</span><input type="date" name="date" required value="<?= e($old['date'] ?? '') ?>" data-jalali="<?= e($old['date'] ?? '') ?>"><span class="hint" data-jalali-out><?= !empty($old['date']) && valid_gregorian_date((string) $old['date']) ? e(fa_date((string) $old['date'], true)) : '' ?></span></label>
+      <label class="field"><span>ساعت</span><input type="time" name="time" required value="<?= e($old['time'] ?? '') ?>"></label>
+      <label class="field"><span>وضعیت اولیه</span>
+        <select name="status">
+          <option value="confirmed" <?= ($old['status'] ?? 'confirmed') === 'confirmed' ? 'selected' : '' ?>>تأییدشده</option>
+          <option value="pending" <?= ($old['status'] ?? '') === 'pending' ? 'selected' : '' ?>>در انتظار</option>
+          <option value="done" <?= ($old['status'] ?? '') === 'done' ? 'selected' : '' ?>>انجام‌شده</option>
+        </select>
+      </label>
+    </div>
+    <label class="field"><span>توضیح (اختیاری)</span><textarea name="note" maxlength="500" rows="2"><?= e($old['note'] ?? '') ?></textarea></label>
+    <button class="abtn primary" type="submit">ثبت نوبت</button>
+  </form>
+</div>
+<?php admin_foot(); ?>
