@@ -18,7 +18,10 @@ ini_set('display_errors', $debug ? '1' : '0');
 ini_set('display_startup_errors', $debug ? '1' : '0');
 ini_set('log_errors', '1');
 error_reporting(E_ALL);
-date_default_timezone_set($CONFIG['timezone'] ?? 'Asia/Tehran');
+// Clinic dates and database timestamps are always interpreted in Tehran time.
+// Do not allow a hosting panel or an incomplete config file to change booking
+// boundaries, Jalali rendering, or rate-limit timestamps.
+date_default_timezone_set('Asia/Tehran');
 
 if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_NONE) {
     $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
@@ -39,7 +42,7 @@ if (PHP_SAPI !== 'cli' && session_status() === PHP_SESSION_NONE) {
 require_once __DIR__ . '/helpers.php';
 require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/settings.php';
-require_once __DIR__ . '/jalali.php';
+require_once APP_ROOT . '/lib/jalali.php';
 require_once __DIR__ . '/booking.php';
 require_once __DIR__ . '/auth.php';
 

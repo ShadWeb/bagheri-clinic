@@ -18,13 +18,14 @@ if (is_post()) {
         $password = (string) ($_POST['password'] ?? '');
         if ($username === '' || $password === '') {
             $error = 'نام کاربری و رمز عبور را وارد کنید.';
-        } elseif (admin_login_throttled($username)) {
-            $throttled = true;
-            $error = 'تعداد تلاش‌های ناموفق زیاد است. ۱۵ دقیقه دیگر دوباره تلاش کنید.';
         } elseif (admin_authenticate($username, $password)) {
             redirect('index.php');
         } else {
             $error = 'نام کاربری یا رمز عبور درست نیست.';
+            $throttled = admin_login_throttled($username);
+            if ($throttled) {
+                $error = 'تعداد تلاش‌های ناموفق زیاد است. ۱۵ دقیقه دیگر دوباره تلاش کنید.';
+            }
         }
     }
 }

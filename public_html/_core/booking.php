@@ -89,17 +89,74 @@ function booked_intervals(string $date): array
 }
 
 /** Generate free slot start times (H:i) for a Gregorian date. */
-function slots_for_date(string $date, bool $isAdmin = false): array
+function slot_ranges_for_date(string $date): array
+{
+    $target = new DateTimeImmutable($date . ' 00:00:00', clinic_tz());
+    $weekday = (int) $target->format('w');
+    $hours = weekly_hours_array();
+    $ranges = $hours[$weekday] ?? $hours[(string) $weekday] ?? [];
+    return is_array($ranges) ? $ranges : [];
+}
+
+/** Return whether a requested service fits the working day and every guard. */
+function slot_is_available(string $date, string $time, int $duration, bool $isAdmin = false): bool
+{
+    [$allowed] = date_is_bookable($date, $isAdmin);
+    if (!$allowed) {
+        return false;
+    }
+    $startMinute = time_to_min($time);
+    if ($startMinute === null) {
+        return false;
+    }
+    $slotStep = max(10, (int) setting('slot_minutes', 30));
+    $duration = max(10, $duration);
+    $breakStart = time_to_min((string) setting('break_start', ''));
+    $breakEnd = time_to_min((string) setting('break_end', ''));
+    $now = new DateTimeImmutable('now', clinic_tz());
+    $nowMin = $date === $now->format('Y-m-d')
+        ? ((int) $now->format('H')) * 60 + (int) $now->format('i')
+        : -1;
+    $lead = $isAdmin ? 0 : 15;
+    if ($nowMin >= 0 && $startMinute < $nowMin + $lead) {
+        return false;
+    }
+
+    foreach (slot_ranges_for_date($date) as $range) {
+        if (!is_array($range) || count($range) < 2) {
+            continue;
+        }
+        $rangeStart = time_to_min((string) $range[0]);
+        $rangeEnd = time_to_min((string) $range[1]);
+        if ($rangeStart === null || $rangeEnd === null || $rangeEnd <= $rangeStart) {
+            continue;
+        }
+        if ($startMinute < $rangeStart || $startMinute + $duration > $rangeEnd
+            || (($startMinute - $rangeStart) % $slotStep) !== 0) {
+            continue;
+        }
+        if ($breakStart !== null && $breakEnd !== null && $breakEnd > $breakStart
+            && $startMinute < $breakEnd && $startMinute + $duration > $breakStart) {
+            continue;
+        }
+        foreach (booked_intervals($date) as $interval) {
+            if ($startMinute < $interval[1] && $startMinute + $duration > $interval[0]) {
+                continue 2;
+            }
+        }
+        return true;
+    }
+    return false;
+}
+
+function slots_for_date(string $date, bool $isAdmin = false, ?int $duration = null): array
 {
     [$allowed] = date_is_bookable($date, $isAdmin);
     if (!$allowed) {
         return [];
     }
 
-    $target = new DateTimeImmutable($date . ' 00:00:00', clinic_tz());
-    $weekday = (int) $target->format('w');
-    $hours = weekly_hours_array();
-    $ranges = $hours[$weekday] ?? $hours[(string) $weekday] ?? [];
+    $ranges = slot_ranges_for_date($date);
     if (!is_array($ranges) || $ranges === []) {
         return [];
     }
@@ -108,6 +165,7 @@ function slots_for_date(string $date, bool $isAdmin = false): array
     $breakStart = time_to_min((string) setting('break_start', ''));
     $breakEnd = time_to_min((string) setting('break_end', ''));
     $busy = booked_intervals($date);
+    $requiredDuration = max(10, (int) ($duration ?? $slot));
 
     $now = new DateTimeImmutable('now', clinic_tz());
     $nowMin = ($date === $now->format('Y-m-d'))
@@ -125,9 +183,9 @@ function slots_for_date(string $date, bool $isAdmin = false): array
         if ($start === null || $end === null || $end <= $start) {
             continue;
         }
-        for ($m = $start; $m + $slot <= $end; $m += $slot) {
+        for ($m = $start; $m + $requiredDuration <= $end; $m += $slot) {
             if ($breakStart !== null && $breakEnd !== null && $breakEnd > $breakStart
-                && $m < $breakEnd && $m + $slot > $breakStart) {
+                && $m < $breakEnd && $m + $requiredDuration > $breakStart) {
                 continue;
             }
             if ($nowMin >= 0 && $m < $nowMin + $lead) {
@@ -135,7 +193,7 @@ function slots_for_date(string $date, bool $isAdmin = false): array
             }
             $overlaps = false;
             foreach ($busy as $interval) {
-                if ($m < $interval[1] && $m + $slot > $interval[0]) {
+                if ($m < $interval[1] && $m + $requiredDuration > $interval[0]) {
                     $overlaps = true;
                     break;
                 }
@@ -233,7 +291,7 @@ function create_appointment(array $in, string $source = 'online', string $status
         }
 
         // Re-check with the lock held: the slot may have been taken milliseconds ago.
-        if (!in_array($time, slots_for_date($date, $isAdmin), true)) {
+        if (!slot_is_available($date, $time, (int) ($service['duration_min'] ?? setting('slot_minutes', 30)), $isAdmin)) {
             if ($sqlite) {
                 db()->exec('ROLLBACK');
             } else {
@@ -244,8 +302,8 @@ function create_appointment(array $in, string $source = 'online', string $status
 
         $stmt = db()->prepare(
             'INSERT INTO appointments
-             (name, phone, service_id, slot_date, slot_time, note, status, active_flag, source, ip)
-             VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)'
+             (name, phone, service_id, slot_date, slot_time, note, status, active_flag, source, ip, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)'
         );
         $stmt->execute([
             $data['name'],
@@ -257,6 +315,7 @@ function create_appointment(array $in, string $source = 'online', string $status
             in_array($status, ['pending', 'confirmed', 'done'], true) ? $status : 'pending',
             $source,
             client_ip(),
+            date('Y-m-d H:i:s'),
         ]);
         $id = (int) db()->lastInsertId();
 
@@ -311,11 +370,11 @@ function find_appointment(int $id): ?array
 {
     try {
         $stmt = db()->prepare(
-            'SELECT a.*, s.title AS service_title
+            'SELECT a.*, s.title AS service_title, COALESCE(s.duration_min, ?) AS duration_min
              FROM appointments a LEFT JOIN services s ON s.id = a.service_id
              WHERE a.id = ?'
         );
-        $stmt->execute([$id]);
+        $stmt->execute([max(10, (int) setting('slot_minutes', 30)), $id]);
         $row = $stmt->fetch();
         return $row ?: null;
     } catch (Throwable $e) {
@@ -346,6 +405,8 @@ function appointment_public_summary(array $appointment): array
         'date_fa'      => $date !== '' ? fa_date($date, true) : '',
         'time'         => $time,
         'time_fa'      => fa_digits($time),
+        'weekday_fa'   => $date !== '' ? fa_weekday((int) (new DateTimeImmutable($date . ' 12:00:00', clinic_tz()))->format('w')) : '',
+        'duration_min' => (int) ($appointment['duration_min'] ?? 0),
         'status'       => (string) ($appointment['status'] ?? 'pending'),
         'status_fa'    => appointment_status_fa((string) ($appointment['status'] ?? 'pending')),
     ];

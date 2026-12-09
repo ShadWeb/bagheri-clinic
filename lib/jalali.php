@@ -112,14 +112,14 @@ function fa_weekday(int $weekday): string
 /** Format a Gregorian Y-m-d string as Persian, e.g. ۱۸ آذر ۱۴۰۵. */
 function fa_date(string $date, bool $withWeekday = false): string
 {
-    $ts = strtotime($date . ' 12:00:00');
-    if ($ts === false) {
+    if (!valid_gregorian_date($date)) {
         return $date;
     }
-    [$jy, $jm, $jd] = gregorian_to_jalali((int) date('Y', $ts), (int) date('n', $ts), (int) date('j', $ts));
+    $dt = new DateTimeImmutable($date . ' 12:00:00', new DateTimeZone('Asia/Tehran'));
+    [$jy, $jm, $jd] = gregorian_to_jalali((int) $dt->format('Y'), (int) $dt->format('n'), (int) $dt->format('j'));
     $out = fa_digits($jd) . ' ' . jalali_month_name($jm) . ' ' . fa_digits($jy);
     if ($withWeekday) {
-        $out = fa_weekday((int) date('w', $ts)) . '، ' . $out;
+        $out = fa_weekday((int) $dt->format('w')) . '، ' . $out;
     }
     return $out;
 }
@@ -139,6 +139,37 @@ function valid_jalali_date(int $jy, int $jm, int $jd): bool
         return false;
     }
     return $jd <= jalali_month_days($jy, $jm);
+}
+
+/** Parse a human Jalali date such as ۱۴۰۵/۰۹/۱۸ or 1405-09-18. */
+function jalali_string_to_gregorian(string $value): ?string
+{
+    $value = trim(en_digits($value));
+    if (!preg_match('/^(\d{4})\s*[\/-]\s*(\d{1,2})\s*[\/-]\s*(\d{1,2})$/', $value, $m)) {
+        return null;
+    }
+    $jy = (int) $m[1];
+    $jm = (int) $m[2];
+    $jd = (int) $m[3];
+    if (!valid_jalali_date($jy, $jm, $jd)) {
+        return null;
+    }
+    [$gy, $gm, $gd] = jalali_to_gregorian($jy, $jm, $jd);
+    return sprintf('%04d-%02d-%02d', $gy, $gm, $gd);
+}
+
+function fa_datetime(?string $value): string
+{
+    if (!$value) {
+        return '';
+    }
+    try {
+        $dt = new DateTimeImmutable($value, new DateTimeZone('Asia/Tehran'));
+        $date = $dt->format('Y-m-d');
+        return fa_date($date) . '، ' . fa_digits($dt->format('H:i'));
+    } catch (Throwable $e) {
+        return '';
+    }
 }
 
 function today_jalali(): array

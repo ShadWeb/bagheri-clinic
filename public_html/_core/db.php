@@ -44,6 +44,15 @@ function db(): PDO
             $m['charset'] ?? 'utf8mb4'
         );
         $pdo = new PDO($dsn, $m['user'] ?? '', $m['pass'] ?? '', $options);
+        // Keep CURRENT_TIMESTAMP and date comparisons aligned with the clinic.
+        // The numeric offset works even when MySQL timezone tables are absent.
+        try {
+            $pdo->exec("SET time_zone = '+03:30'");
+        } catch (PDOException $e) {
+            // Some shared hosts deny session timezone changes. Application
+            // timestamps are still written explicitly in Tehran time.
+            app_log('warning', 'database session timezone could not be set');
+        }
         return $pdo;
     }
 

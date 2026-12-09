@@ -59,6 +59,7 @@ function admin_foot(): void
     ?>
   </div>
 </main>
+<script src="../assets/js/jalali.js" defer></script>
 <script src="../assets/js/admin.js" defer></script>
 </body>
 </html>

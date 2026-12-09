@@ -27,9 +27,10 @@ Production-ready RTL Persian landing page + real appointment booking + admin pan
 │  ├─ api/slots.php             # GET free slots for a Gregorian date (JSON)
 │  ├─ api/book.php              # POST booking (CSRF, honeypot, rate limit, transaction)
 │  ├─ admin/                    # dashboard, appointments, services, settings, password
-│  └─ _core/                    # bootstrap/db/auth/helpers/jalali/settings; deny via .htaccess
+│  └─ _core/                    # bootstrap/db/auth/helpers/settings; deny via .htaccess
 ├─ config.php                   # local secret config (gitignored)
 ├─ config.sample.php            # committed template
+├─ lib/jalali.php               # single PHP Gregorian/Jalali converter
 ├─ schema.sql                   # canonical MySQL schema
 ├─ content/
 │  ├─ clinic.json               # single source of truth (safe/placeholder values where unverified)
@@ -40,7 +41,7 @@ Production-ready RTL Persian landing page + real appointment booking + admin pan
 │  ├─ extract.py                # one-off image/CSS/JS extractor (reference HTML → assets)
 │  ├─ test_jalali.php           # Jalali round-trip test (2020–2030, 0 mismatches)
 │  ├─ reset_test.php            # restores local test settings, deletes test rows
-│  └─ e2e.ps1                   # end-to-end API/admin tests (50 checks)
+│  └─ e2e.ps1                   # end-to-end API/admin tests (54 checks)
 ├─ PROJECT_MAP.md / README.md
 └─ bagheri-clinic.html          # original reference (untouched, gitignored, not deployed)
 ```
@@ -55,7 +56,7 @@ Production-ready RTL Persian landing page + real appointment booking + admin pan
 
 ## API endpoints
 - `GET  api/services.php` → `{ok, services:[{id,title,duration_min}]}`
-- `GET  api/slots.php?date=YYYY-MM-DD` → `{ok, date, slots:["09:00",...]}`
+- `GET  api/slots.php?date=YYYY-MM-DD[&service_id=N]` → `{ok, date, date_fa, weekday_fa, slots:["09:00",...]}`
 - `POST api/book.php` → JSON; fields name, phone, service_id, date, time, note, csrf, website (honeypot)
 
 ## Admin routes
@@ -74,11 +75,12 @@ Production-ready RTL Persian landing page + real appointment booking + admin pan
 - Phase 4 APIs + Jalali picker: DONE.
 - Phase 5 admin panel: DONE.
 - Phase 6 SEO/hardening/deploy docs: DONE.
-- Phase 7 automated E2E: DONE — `tools/e2e.ps1` 50/50 local checks.
+- Phase 7 automated E2E: DONE — `tools/e2e.ps1` 54/54 local checks after the Phase A regression additions.
+- Phase A focused audit: DONE — fixed Tehran timezone consistency, service-duration slot guards, malformed JSON handling, login throttling, logout CSRF, and private-path hosting fallback.
 - Three.js: intentionally skipped (kept the page light; revisit only if requested).
 
 ## Implemented notes
-- Booking flow: `slots_for_date()` builds slots from weekly hours minus break, days off, active bookings and a 15-minute lead; `create_appointment()` re-checks inside a transaction and relies on `UNIQUE(slot_date, slot_time, active_flag)` as the final guard.
+- Booking flow: `slots_for_date()` builds slots from weekly hours minus break, days off, active bookings and a 15-minute lead; when a service is selected it also requires the full service duration to fit. `create_appointment()` re-checks inside a transaction and relies on `UNIQUE(slot_date, slot_time, active_flag)` as the final guard.
 - Admin can backfill past dates (`isAdmin` bypass in `date_is_bookable`); public API cannot.
 - Cancelling sets `active_flag = NULL` (frees the slot, keeps history); deleting is limited to cancelled rows.
 - Settings page edits contact info, map coords, weekly hours (2 ranges/day), break, slot length, booking window, days off, council-code visibility, SEO.
@@ -97,3 +99,5 @@ Production-ready RTL Persian landing page + real appointment booking + admin pan
 - Official medical-council lookup unreachable; council code hidden until owner confirms. Candidate Google Maps listing (Sattar Khan, Tehran) recorded but not used in UI.
 - Reference images are generic/stock-like; owner supplied them; provenance recorded.
 - No SMS/payment/multi-doctor/blog (hooks only).
+- Application time is intentionally fixed to `Asia/Tehran`, regardless of the hosting account timezone; MySQL session timezone is set where the host permits it and timestamps are explicitly written by the application.
+- Local browser/Lighthouse inspection is not available in this shell-only pass; PHP syntax, JS syntax, Jalali, and E2E regressions were run.

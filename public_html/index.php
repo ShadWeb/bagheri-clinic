@@ -467,6 +467,7 @@ if ($instagram !== '') {
 <div class="toast" id="ts" role="status" aria-live="polite">درخواست شما ثبت شد؛ به‌زودی با شما تماس می‌گیریم.</div>
 
 <script src="assets/js/main.js" defer></script>
+<script src="assets/js/jalali.js" defer></script>
 <script src="assets/js/booking.js" defer></script>
 </body>
 </html>

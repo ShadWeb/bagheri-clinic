@@ -17,6 +17,13 @@ AddDefaultCharset UTF-8
 
     # Internal PHP lives here; it must never be reachable directly.
     RewriteRule ^_core/ - [F,L]
+    RewriteRule ^(?:config|storage|lib)(?:/|$) - [F,L]
+</IfModule>
+
+# The rewrite rule above is the primary guard. mod_alias provides a fallback
+# on hosts where mod_rewrite is disabled.
+<IfModule mod_alias.c>
+    RedirectMatch 403 ^/(?:_core|lib)(?:/|$)
 </IfModule>
 
 # Never serve source/config/database/log files.

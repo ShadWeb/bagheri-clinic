@@ -23,7 +23,7 @@ function require_admin(): void
 function admin_login_throttled(string $username): bool
 {
     $bucket = 'login|' . client_ip() . '|' . mb_strtolower($username, 'UTF-8');
-    return !rate_limit_ok($bucket, 5, 900);
+    return !rate_limit_ok($bucket, 5, 900, false);
 }
 
 function admin_authenticate(string $username, string $password): bool
@@ -42,6 +42,7 @@ function admin_authenticate(string $username, string $password): bool
     }
 
     if (!$admin || !password_verify($password, (string) $admin['password_hash'])) {
+        rate_limit_ok('login|' . client_ip() . '|' . mb_strtolower($username, 'UTF-8'), 5, 900, true);
         app_log('warning', 'admin login failed', ['username' => $username]);
         return false;
     }

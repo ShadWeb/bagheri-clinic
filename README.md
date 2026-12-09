@@ -23,6 +23,7 @@
 │  ├─ robots.txt / sitemap.xml / favicon.svg
 ├─ config.php                    ← رازها؛ بیرون از public_html (gitignore)
 ├─ config.sample.php             نمونهٔ قابل کپی
+├─ lib/jalali.php                مبدل واحد شمسی/میلادی PHP (بیرون از وب‌روت در استقرار)
 ├─ content/
 │  ├─ clinic.json                منبع اولیهٔ اطلاعات و خدمات (seed نصب)
 │  ├─ TODO-CONFIRM.md            چک‌لیست تأیید پزشک
@@ -134,6 +135,7 @@ powershell -ExecutionPolicy Bypass -File tools\e2e.ps1
 ## ۵. منطق نوبت‌دهی
 
 - تاریخ‌ها در دیتابیس **میلادی** (`DATE`) ذخیره و در UI **شمسی** نمایش داده می‌شوند (تبدیل دوطرفهٔ دقیق، تست‌شده برای ۲۰۲۰–۲۰۳۰).
+- timezone برنامه همیشه `Asia/Tehran` است؛ timezone تنظیم‌شده در پنل هاست یا config روی مرز روز، cutoff و timestamp اثر نمی‌گذارد.
 - اسلات‌ها از ساعت کاری هر روز، با گام `slot_minutes`، منهای استراحت، منهای نوبت‌های فعال، منهای ۱۵ دقیقهٔ پیش از «الان» برای امروز ساخته می‌شوند.
 - رزرو تا `max_days_ahead` روز آینده و فقط تا پایان امروز (Asia/Tehran) مجاز است.
 - روزهای تعطیل از جدول `days_off` خوانده می‌شوند و هم در API و هم در ثبت نهایی بررسی می‌شوند.

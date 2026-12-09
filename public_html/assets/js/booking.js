@@ -7,79 +7,10 @@
   if (!form) return;
 
   // ---------- Persian digits ----------
-  const FA_DIGITS = ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹'];
-  const toFa = (value) => String(value).replace(/\d/g, (d) => FA_DIGITS[Number(d)]);
-  const toEn = (value) => String(value)
-    .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
-    .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
-
-  // ---------- Jalali <-> Gregorian ----------
-  const div = (a, b) => Math.trunc(a / b);
-  const MONTHS = ['فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور', 'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند'];
-
-  function g2j(gy, gm, gd) {
-    const gdm = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
-    const gy2 = gm > 2 ? gy + 1 : gy;
-    let days = 355666 + (365 * gy) + div(gy2 + 3, 4) - div(gy2 + 99, 100) + div(gy2 + 399, 400) + gd + gdm[gm - 1];
-    let jy = -1595 + 33 * div(days, 12053);
-    days %= 12053;
-    jy += 4 * div(days, 1461);
-    days %= 1461;
-    if (days > 365) {
-      jy += div(days - 1, 365);
-      days = (days - 1) % 365;
-    }
-    let jm;
-    let jd;
-    if (days < 186) {
-      jm = 1 + div(days, 31);
-      jd = 1 + (days % 31);
-    } else {
-      jm = 7 + div(days - 186, 30);
-      jd = 1 + ((days - 186) % 30);
-    }
-    return [jy, jm, jd];
-  }
-
-  function j2g(jy, jm, jd) {
-    jy += 1595;
-    let days = -355668 + (365 * jy) + (div(jy, 33) * 8) + div((jy % 33) + 3, 4) + jd + (jm < 7 ? (jm - 1) * 31 : ((jm - 7) * 30) + 186);
-    let gy = 400 * div(days, 146097);
-    days %= 146097;
-    if (days > 36524) {
-      days--;
-      gy += 100 * div(days, 36524);
-      days %= 36524;
-      if (days >= 365) days++;
-    }
-    gy += 4 * div(days, 1461);
-    days %= 1461;
-    if (days > 365) {
-      gy += div(days - 1, 365);
-      days = (days - 1) % 365;
-    }
-    let gd = days + 1;
-    const leap = (gy % 4 === 0 && gy % 100 !== 0) || gy % 400 === 0;
-    const md = [0, 31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-    let gm = 0;
-    while (gm < 13 && gd > md[gm]) {
-      gd -= md[gm];
-      gm++;
-    }
-    return [gy, gm, gd];
-  }
-
-  function isLeapJalali(jy) {
-    const [gy, gm, gd] = j2g(jy, 12, 30);
-    const [jy2, jm2, jd2] = g2j(gy, gm, gd);
-    return jy2 === jy && jm2 === 12 && jd2 === 30;
-  }
-
-  function jalaliMonthDays(jy, jm) {
-    if (jm <= 6) return 31;
-    if (jm <= 11) return 30;
-    return isLeapJalali(jy) ? 30 : 29;
-  }
+  const J = window.BagheriJalali;
+  if (!J) return;
+  const toFa = J.toFa;
+  const toEn = J.toEn;
 
   const iso = (y, m, d) => String(y).padStart(4, '0') + '-' + String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0');
   const addDays = (isoDate, days) => {
@@ -90,7 +21,7 @@
 
   const todayG = (form.dataset.today || '').match(/^\d{4}-\d{2}-\d{2}$/) ? form.dataset.today : new Date().toISOString().slice(0, 10);
   const [ty, tm, td] = todayG.split('-').map(Number);
-  const todayJ = g2j(ty, tm, td);
+  const todayJ = J.g2j(ty, tm, td);
   const maxDays = Math.max(1, Number(form.dataset.maxDays) || 30);
   const maxG = addDays(todayG, maxDays);
 
@@ -143,7 +74,7 @@
   }
 
   function monthStartG(y, m) {
-    const [gy, gm, gd] = j2g(y, m, 1);
+    const [gy, gm, gd] = J.j2g(y, m, 1);
     return iso(gy, gm, gd);
   }
 
@@ -153,21 +84,21 @@
     const firstG = monthStartG(y, m);
     const [fy, fm, fd] = firstG.split('-').map(Number);
     const startCol = (new Date(Date.UTC(fy, fm - 1, fd)).getUTCDay() + 1) % 7;
-    const daysInMonth = jalaliMonthDays(y, m);
+    const daysInMonth = J.monthDays(y, m);
     const prevDisabled = (y === todayJ[0] && m === todayJ[1]) || firstG <= todayG;
     const nextFirst = m === 12 ? monthStartG(y + 1, 1) : monthStartG(y, m + 1);
     const nextDisabled = nextFirst > maxG;
 
     let html = '<div class="cal-head">';
     html += '<button type="button" class="cal-nav" data-nav="-1" aria-label="ماه قبل"' + (prevDisabled ? ' disabled' : '') + '>›</button>';
-    html += '<span class="cal-title">' + MONTHS[m - 1] + ' ' + toFa(y) + '</span>';
+    html += '<span class="cal-title">' + J.MONTHS[m - 1] + ' ' + toFa(y) + '</span>';
     html += '<button type="button" class="cal-nav" data-nav="1" aria-label="ماه بعد"' + (nextDisabled ? ' disabled' : '') + '>‹</button>';
     html += '</div>';
     html += '<div class="cal-week"><span>ش</span><span>ی</span><span>د</span><span>س</span><span>چ</span><span>پ</span><span>ج</span></div>';
     html += '<div class="cal-grid">';
     for (let i = 0; i < startCol; i++) html += '<button type="button" class="cal-day empty" tabindex="-1"></button>';
     for (let day = 1; day <= daysInMonth; day++) {
-      const [gy, gm, gd] = j2g(y, m, day);
+      const [gy, gm, gd] = J.j2g(y, m, day);
       const dateG = iso(gy, gm, gd);
       const disabled = dateG < todayG || dateG > maxG;
       const selected = state.dateG === dateG;
@@ -176,7 +107,7 @@
         + (disabled ? ' disabled' : '')
         + (selected ? ' aria-selected="true"' : '')
         + (current ? ' aria-current="date"' : '')
-        + ' aria-label="' + toFa(day) + ' ' + MONTHS[m - 1] + '">' + toFa(day) + '</button>';
+         + ' aria-label="' + toFa(day) + ' ' + J.MONTHS[m - 1] + '">' + toFa(day) + '</button>';
     }
     html += '</div><div class="cal-foot"><span>تا ' + toFa(maxDays) + ' روز آینده</span><button type="button" data-today>برو به امروز</button></div>';
     cal.innerHTML = html;
@@ -201,13 +132,13 @@
 
   function selectDate(dateG, day) {
     const [gy, gm, gd] = dateG.split('-').map(Number);
-    const [jy, jm] = g2j(gy, gm, gd);
+    const [jy, jm] = J.g2j(gy, gm, gd);
     state.dateG = dateG;
     state.selectedJ = [jy, jm, day];
     state.time = '';
     timeHidden.value = '';
     dateHidden.value = dateG;
-    dateInput.value = toFa(day) + ' ' + MONTHS[jm - 1] + ' ' + toFa(jy);
+    dateInput.value = toFa(day) + ' ' + J.MONTHS[jm - 1] + ' ' + toFa(jy);
     dateInput.classList.remove('invalid');
     closeCal();
     loadSlots(dateG);
@@ -226,7 +157,8 @@
     setSlotsMessage('');
     slotsBox.innerHTML = '<span class="loading"><span class="spinner"></span> در حال دریافت ساعت‌های آزاد…</span>';
     try {
-      const res = await fetch('api/slots.php?date=' + encodeURIComponent(dateG), { headers: { Accept: 'application/json' } });
+      const serviceParam = serviceSelect && serviceSelect.value ? '&service_id=' + encodeURIComponent(serviceSelect.value) : '';
+      const res = await fetch('api/slots.php?date=' + encodeURIComponent(dateG) + serviceParam, { headers: { Accept: 'application/json' } });
       const data = await res.json();
       if (!data.ok) throw new Error(data.error || 'خطا');
       if (!Array.isArray(data.slots) || data.slots.length === 0) {
@@ -304,7 +236,14 @@
       ['وضعیت', a.status_fa || 'در انتظار تأیید'],
     ];
     if (a.id) rows.push(['شماره پیگیری', toFa(a.id)]);
-    summary.innerHTML = rows.map(([k, v]) => '<dt>' + k + '</dt><dd>' + String(v) + '</dd>').join('');
+    summary.textContent = '';
+    rows.forEach(([key, value]) => {
+      const dt = document.createElement('dt');
+      const dd = document.createElement('dd');
+      dt.textContent = key;
+      dd.textContent = String(value);
+      summary.append(dt, dd);
+    });
     form.hidden = true;
     successCard.hidden = false;
     successCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -353,6 +292,10 @@
       submitBtn.disabled = false;
       submitBtn.textContent = original;
     }
+  });
+
+  if (serviceSelect) serviceSelect.addEventListener('change', () => {
+    if (state.dateG) loadSlots(state.dateG);
   });
 
   // Reset / book again

@@ -15,22 +15,36 @@ if (!valid_gregorian_date($date)) {
     json_out(['ok' => false, 'error' => 'تاریخ نامعتبر است.'], 422);
 }
 
+$duration = null;
+if (isset($_GET['service_id']) && is_numeric($_GET['service_id'])) {
+    $serviceId = (int) $_GET['service_id'];
+    try {
+        $serviceStmt = db()->prepare('SELECT duration_min FROM services WHERE id = ? AND is_active = 1');
+        $serviceStmt->execute([$serviceId]);
+        $duration = ($value = $serviceStmt->fetchColumn()) !== false ? (int) $value : null;
+    } catch (Throwable $e) {
+        $duration = null;
+    }
+}
+
 [$allowed, $reason] = date_is_bookable($date);
 if (!$allowed) {
     json_out([
         'ok'      => true,
         'date'    => $date,
         'date_fa' => fa_date($date, true),
+        'weekday_fa' => fa_weekday((int) (new DateTimeImmutable($date . ' 12:00:00', clinic_tz()))->format('w')),
         'slots'   => [],
         'reason'  => $reason,
     ]);
 }
 
-$slots = slots_for_date($date);
+$slots = slots_for_date($date, false, $duration);
 json_out([
     'ok'      => true,
     'date'    => $date,
     'date_fa' => fa_date($date, true),
+    'weekday_fa' => fa_weekday((int) (new DateTimeImmutable($date . ' 12:00:00', clinic_tz()))->format('w')),
     'slots'   => $slots,
     'reason'  => $slots === [] ? 'برای این روز ساعت آزادی باقی نمانده است.' : '',
 ]);

@@ -85,7 +85,7 @@ function csrf_field(): string
  * File-based sliding-window rate limiter (works without extra DB tables).
  * Returns false when the bucket is exhausted. Fails open on I/O errors.
  */
-function rate_limit_ok(string $bucket, int $max, int $window): bool
+function rate_limit_ok(string $bucket, int $max, int $window, bool $consume = true): bool
 {
     $dir = APP_ROOT . '/storage/ratelimit';
     if (!is_dir($dir)) {
@@ -109,7 +109,7 @@ function rate_limit_ok(string $bucket, int $max, int $window): bool
     $now = time();
     $hits = array_values(array_filter($hits, static fn($t) => is_int($t) && $t > $now - $window));
     $ok = count($hits) < $max;
-    if ($ok) {
+    if ($ok && $consume) {
         $hits[] = $now;
     }
     ftruncate($fh, 0);
@@ -179,7 +179,14 @@ function request_json(): array
     $ctype = $_SERVER['CONTENT_TYPE'] ?? '';
     if (stripos($ctype, 'application/json') !== false) {
         $raw = file_get_contents('php://input') ?: '';
-        $data = json_decode($raw, true);
+        if (!mb_check_encoding($raw, 'UTF-8')) {
+            json_out(['ok' => false, 'error' => 'دادهٔ ارسالی باید UTF-8 باشد.'], 400);
+        }
+        try {
+            $data = json_decode($raw, true, 32, JSON_THROW_ON_ERROR);
+        } catch (JsonException $e) {
+            json_out(['ok' => false, 'error' => 'بدنهٔ JSON معتبر نیست.'], 400);
+        }
         return is_array($data) ? $data : [];
     }
     return $_POST;

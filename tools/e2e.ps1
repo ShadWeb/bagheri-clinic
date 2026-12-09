@@ -42,7 +42,13 @@ $serviceId = $services.services[0].id
 $slots = Invoke-RestMethod -Uri "$base/api/slots.php?date=2026-12-12" -WebSession $web
 Check 'slots ok' ($slots.ok -eq $true)
 Check 'slots non-empty' ($slots.slots.Count -gt 0) ($slots.slots -join ',')
+Check 'slots has Jalali weekday' ($slots.weekday_fa -match '[\u0600-\u06FF]') $slots.weekday_fa
 $slot = $slots.slots[0]
+
+# Service duration must be applied by the same slot API used at booking time.
+$longSlots = Invoke-RestMethod -Uri "$base/api/slots.php?date=2026-12-12&service_id=$serviceId" -WebSession $web
+Check 'service duration slots ok' ($longSlots.ok -eq $true)
+Check 'service duration does not add slots' ($longSlots.slots.Count -le $slots.slots.Count) "$($longSlots.slots.Count) > $($slots.slots.Count)"
 
 # Closed day: Thursday 2026-12-10
 $closed = Invoke-RestMethod -Uri "$base/api/slots.php?date=2026-12-10" -WebSession $web
@@ -125,6 +131,18 @@ try {
     $badCsrf = 200
 } catch { $badCsrf = [int]$_.Exception.Response.StatusCode }
 Check 'bad csrf rejected 419' ($badCsrf -eq 419) $badCsrf
+
+# Invalid JSON must be rejected without a PHP warning/HTML response.
+$jsonCode = 0
+$jsonBody = ''
+try {
+    Invoke-WebRequest -Uri "$base/api/book.php" -Method POST -WebSession $web -ContentType 'application/json; charset=utf-8' -Body '{"bad":' -UseBasicParsing | Out-Null
+    $jsonCode = 200
+} catch {
+    $jsonCode = [int]$_.Exception.Response.StatusCode
+    $jsonBody = $_.ErrorDetails.Message
+}
+Check 'invalid JSON rejected 400' ($jsonCode -eq 400) "$jsonCode $jsonBody"
 
 # 12. Unauthenticated admin access redirects
 $anon = Invoke-WebRequest -Uri "$base/admin/index.php" -UseBasicParsing
