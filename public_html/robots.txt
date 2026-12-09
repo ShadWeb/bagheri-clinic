@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+Disallow: /admin/
+Disallow: /api/
+Disallow: /install.php
+Disallow: /_core/
+
+Sitemap: https://bagheri-clinic.ir/sitemap.xml

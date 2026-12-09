@@ -1,0 +1,71 @@
+# ---------------------------------------------------------------------------
+# Bagheri Dental Clinic — Apache config for shared hosting (cPanel/DirectAdmin)
+# ---------------------------------------------------------------------------
+
+Options -Indexes
+DirectoryIndex index.php index.html
+AddDefaultCharset UTF-8
+
+# Force HTTPS (keeps ACME/Let's Encrypt challenges working).
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    RewriteCond %{REQUEST_URI} !^/\.well-known/
+    RewriteCond %{HTTPS} !=on
+    RewriteCond %{HTTP:X-Forwarded-Proto} !https
+    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+
+    # Internal PHP lives here; it must never be reachable directly.
+    RewriteRule ^_core/ - [F,L]
+</IfModule>
+
+# Never serve source/config/database/log files.
+<FilesMatch "\.(sqlite|sqlite3|db|log|lock|md|ini|bak|sql|sh)$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+<FilesMatch "^\.">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
+
+# Security headers.
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+    Header always set Permissions-Policy "geolocation=(), microphone=(), camera=()"
+    # Minimal CSP: do not restrict scripts/styles (the site uses tiny inline
+    # JSON-LD + style attributes), but limit plugins and framing targets.
+    Header always set Content-Security-Policy "object-src 'none'; base-uri 'self'; frame-src 'self' https://www.openstreetmap.org"
+    # Enable after the SSL certificate is active and you are sure HTTPS works.
+    # Header always set Strict-Transport-Security "max-age=31536000; includeSubDomains"
+</IfModule>
+
+# Compression.
+<IfModule mod_deflate.c>
+    AddOutputFilterByType DEFLATE text/html text/plain text/css text/xml
+    AddOutputFilterByType DEFLATE application/javascript application/json
+    AddOutputFilterByType DEFLATE image/svg+xml font/woff2
+</IfModule>
+
+# Long-lived static assets; HTML/PHP stay uncached.
+<IfModule mod_expires.c>
+    ExpiresActive On
+    ExpiresByType image/webp "access plus 30 days"
+    ExpiresByType image/svg+xml "access plus 7 days"
+    ExpiresByType font/woff2 "access plus 1 year"
+    ExpiresByType text/css "access plus 7 days"
+    ExpiresByType application/javascript "access plus 7 days"
+</IfModule>

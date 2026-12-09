@@ -1,0 +1,99 @@
+# PROJECT_MAP — Bagheri Dental Clinic
+
+## Goal
+Production-ready RTL Persian landing page + real appointment booking + admin panel for Dr. Reza Bagheri (دندانپزشکی), deployable to Iranian shared hosting (cPanel/DirectAdmin) by uploading `public_html`. Plain PHP + MySQL (SQLite locally behind the same PDO layer). No build step, no CDNs at runtime.
+
+## Stack
+- PHP 8.1+ (local: 8.5.12), PDO, MySQL/MariaDB in production, SQLite for local dev.
+- Vanilla HTML/CSS/JS, mobile-first, RTL. Vazirmatn self-hosted woff2.
+- No Composer, no Node, no framework, no always-on processes.
+
+## Folder tree
+```
+.
+├─ public_html/                 # web root (upload contents)
+│  ├─ index.php                 # landing, settings/services from DB w/ clinic.json fallback
+│  ├─ install.php               # one-time installer; creates lock file after success
+│  ├─ .htaccess                 # HTTPS, headers, deny sensitive paths, caching
+│  ├─ robots.txt / sitemap.xml / favicon.svg
+│  ├─ assets/css/style.css      # extracted reference CSS + booking/map/mobile additions
+│  ├─ assets/css/admin.css      # admin panel styles
+│  ├─ assets/js/main.js         # extracted reference JS (nav, reveal, counters, lightbox)
+│  ├─ assets/js/booking.js      # Jalali picker, slots fetch, booking submit
+│  ├─ assets/js/admin.js        # admin helpers (confirm dialogs, slot preview)
+│  ├─ assets/img/*.webp         # 21 images extracted from reference HTML
+│  ├─ assets/fonts/*.woff2      # Vazirmatn 6 weights
+│  ├─ api/services.php          # GET active services (JSON)
+│  ├─ api/slots.php             # GET free slots for a Gregorian date (JSON)
+│  ├─ api/book.php              # POST booking (CSRF, honeypot, rate limit, transaction)
+│  ├─ admin/                    # dashboard, appointments, services, settings, password
+│  └─ _core/                    # bootstrap/db/auth/helpers/jalali/settings; deny via .htaccess
+├─ config.php                   # local secret config (gitignored)
+├─ config.sample.php            # committed template
+├─ schema.sql                   # canonical MySQL schema
+├─ content/
+│  ├─ clinic.json               # single source of truth (safe/placeholder values where unverified)
+│  ├─ TODO-CONFIRM.md           # items the doctor must confirm
+│  └─ image-sources.md          # provenance for every image
+├─ storage/                     # sqlite db, logs, rate limit, install lock (gitignored)
+├─ tools/
+│  ├─ extract.py                # one-off image/CSS/JS extractor (reference HTML → assets)
+│  ├─ test_jalali.php           # Jalali round-trip test (2020–2030, 0 mismatches)
+│  ├─ reset_test.php            # restores local test settings, deletes test rows
+│  └─ e2e.ps1                   # end-to-end API/admin tests (50 checks)
+├─ PROJECT_MAP.md / README.md
+└─ bagheri-clinic.html          # original reference (untouched, gitignored, not deployed)
+```
+
+## DB schema summary
+- `appointments`: id, name, phone, service_id, slot_date (DATE, Gregorian), slot_time (TIME), note, status (pending|confirmed|cancelled|done), active_flag (1 live / NULL cancelled), ip, created_at. `UNIQUE(slot_date, slot_time, active_flag)` blocks double booking; cancelled frees slot.
+- `services`: id, title, duration_min, is_active, sort.
+- `settings`: key/value (weekly hours JSON, slot length, break, max days ahead, contact, texts).
+- `days_off`: date (PK), reason.
+- `admins`: id, username, password_hash.
+- `login_attempts`: id, ip, username, attempted_at (throttle, pruned).
+
+## API endpoints
+- `GET  api/services.php` → `{ok, services:[{id,title,duration_min}]}`
+- `GET  api/slots.php?date=YYYY-MM-DD` → `{ok, date, slots:["09:00",...]}`
+- `POST api/book.php` → JSON; fields name, phone, service_id, date, time, note, csrf, website (honeypot)
+
+## Admin routes
+- `/admin/login.php`, `/admin/logout.php`
+- `/admin/index.php` dashboard (today / pending / this week)
+- `/admin/appointments.php` filters, pagination, status actions, manual create, call/WhatsApp
+- `/admin/services.php` CRUD
+- `/admin/settings.php` weekly hours, slot length, break, max days, days off, contact/texts
+- `/admin/password.php`
+
+## Current phase / status
+- Phase 0 research: DONE (identity NOT code-verified → placeholders + TODO-CONFIRM).
+- Phase 1 structure: DONE.
+- Phase 2 DB + installer: DONE (SQLite tested, MySQL DDL written but not run locally).
+- Phase 3 landing + booking: DONE.
+- Phase 4 APIs + Jalali picker: DONE.
+- Phase 5 admin panel: DONE.
+- Phase 6 SEO/hardening/deploy docs: DONE.
+- Phase 7 automated E2E: DONE — `tools/e2e.ps1` 50/50 local checks.
+- Three.js: intentionally skipped (kept the page light; revisit only if requested).
+
+## Implemented notes
+- Booking flow: `slots_for_date()` builds slots from weekly hours minus break, days off, active bookings and a 15-minute lead; `create_appointment()` re-checks inside a transaction and relies on `UNIQUE(slot_date, slot_time, active_flag)` as the final guard.
+- Admin can backfill past dates (`isAdmin` bypass in `date_is_bookable`); public API cannot.
+- Cancelling sets `active_flag = NULL` (frees the slot, keeps history); deleting is limited to cancelled rows.
+- Settings page edits contact info, map coords, weekly hours (2 ranges/day), break, slot length, booking window, days off, council-code visibility, SEO.
+- `.htaccess` handles HTTPS, `_core` denial, sensitive-extension denial, headers, compression, static caching.
+- `install.php` creates tables/seeds/locks itself; README says to delete it after install.
+
+## TODO (remaining, non-code)
+- [ ] Owner confirms TODO-CONFIRM items (address/phone/hours/coords/code/claims).
+- [ ] Replace assumed domain in `sitemap.xml`, `robots.txt`, `config.php`.
+- [ ] Run `schema.sql`/installer against the real MySQL host once (staging check).
+- [ ] Wire `notify_new_appointment()` to the chosen SMS provider.
+- [ ] Replace sample gallery images/claims with owner-confirmed assets.
+
+## Known issues / assumptions
+- Domain assumed `https://bagheri-clinic.ir/` for sitemap/canonical (edit after deploy).
+- Official medical-council lookup unreachable; council code hidden until owner confirms. Candidate Google Maps listing (Sattar Khan, Tehran) recorded but not used in UI.
+- Reference images are generic/stock-like; owner supplied them; provenance recorded.
+- No SMS/payment/multi-doctor/blog (hooks only).
