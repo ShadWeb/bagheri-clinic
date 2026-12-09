@@ -9,3 +9,6 @@
 - Added a hosting fallback to deny direct access to private application directories.
 - Moved the single PHP Jalali converter to `lib/jalali.php` and added the shared browser converter `assets/js/jalali.js`.
 - Added regression checks for service duration, Jalali weekday API fields, and malformed JSON.
+- Replaced admin Gregorian filters/manual booking/day-off inputs with Jalali pickers; added Persian creation timestamps and Saturday-first, Friday-highlighted calendars.
+- Verified all 73,414 days of Jalali 1300–1500 in PHP and JS with 4,824 parity samples and known Esfand leap edges.
+- Fixed MySQL TIME values containing seconds, a shared-host MySQL empty-day booking race, and cleared settings incorrectly reverting to seed values.

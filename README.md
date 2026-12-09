@@ -81,6 +81,7 @@ powershell -ExecutionPolicy Bypass -File tools\e2e.ps1
 ```
 /home/USERNAME/
 ├─ config.php
+├─ lib/jalali.php
 ├─ content/clinic.json
 ├─ storage/            (قابل نوشتن: 755 یا 775)
 └─ public_html/        ← محتوای پوشهٔ public_html پروژه
@@ -91,7 +92,7 @@ powershell -ExecutionPolicy Bypass -File tools\e2e.ps1
 - `app_secret` را با `php -r "echo bin2hex(random_bytes(32));"` بسازید.
 - پوشه‌های `content/` و `storage/` باید کنار `config.php` (بیرون از `public_html`) باشند. `storage/` باید قابل نوشتن باشد.
 
-اگر هاست اجازهٔ نوشتن بیرون از `public_html` را نمی‌دهد، `config.php` را موقتاً داخل `public_html` بگذارید و بعداً با پشتیبانی هاست جابه‌جا کنید؛ در این حالت حتماً `.htaccess` موجود (که `*.php` حساس را نمی‌پوشاند) کافی نیست — بهتر است نام آن را به چیزی خارج از وب‌روت منتقل کنید.
+فایل `config.php` و پوشه‌های `lib/`، `content/` و `storage/` باید بیرون از `public_html` باشند. اگر هاست این مسیرها را محدود می‌کند، پشتیبانی باید مسیر خصوصی قابل دسترس برای PHP فراهم کند؛ رازها را داخل وب‌روت قرار ندهید.
 
 ### ۳.۳. اجرای نصب
 
@@ -128,7 +129,7 @@ powershell -ExecutionPolicy Bypass -File tools\e2e.ps1
 - «لغو» نوبت، رکورد را نگه می‌دارد و اسلات را آزاد می‌کند (`active_flag = NULL`).
 - حذف نهایی فقط برای نوبت‌های لغوشده فعال است تا سابقه از بین نرود.
 - خدمتی که در نوبتی استفاده شده قابل حذف نیست؛ آن را غیرفعال کنید.
-- ثبت نوبت دستی از تاریخ میلادی استفاده می‌کند و معادل شمسی را زیر فیلد نشان می‌دهد. ساعت باید داخل ساعت کاری، خارج از استراحت، و آزاد باشد.
+- تاریخ ثبت دستی، فیلترها و تعطیلی‌ها همگی ورودی شمسی و تقویم شنبه‌اول دارند؛ ساعت باید داخل ساعت کاری، خارج از استراحت، و آزاد باشد.
 
 ---
 
@@ -198,7 +199,8 @@ powershell -ExecutionPolicy Bypass -File tools\e2e.ps1
 
 ## ۱۱. تست
 
-- `php tools/test_jalali.php` — صحت تبدیل شمسی/میلادی برای ۲۰۲۰–۲۰۳۰ (۰ خطا).
+- `php tools/test_jalali.php` — ۷۳۴۱۴ تبدیل رفت‌وبرگشت برای تمام روزهای سال‌های شمسی ۱۳۰۰ تا ۱۵۰۰ و لبه‌های کبیسهٔ اسفند.
+- `node tools/test_jalali.js` — مقایسهٔ PHP و JS روی ابتدا/انتهای همهٔ ماه‌ها (Node فقط برای تست است؛ در استقرار لازم نیست). در Windows در صورت نیاز `$env:PHP_BINARY = (php -r 'echo PHP_BINARY;')` را اجرا کنید.
 - `tools/e2e.ps1` — ۵۰ بررسی سرتاسری: صفحه، APIها، رزرو موفق/تکراری/هانی‌پات/CSRF، آزادشدن اسلات با لغو، ورود مدیر، فیلترها، تغییر وضعیت، خدمات، تنظیمات و ثبت دستی.
 - `tools/reset_test.php` — پاک‌سازی ردیف‌های تست و بازگرداندن ساعت کاری پیش‌فرض.
 
@@ -210,3 +212,10 @@ powershell -ExecutionPolicy Bypass -File tools\e2e.ps1
 - اطلاع‌رسانی پیامکی فقط هوک آماده دارد.
 - تصاویر نمونه‌کار از فایل مرجع صاحب کسب‌وکار است و باید مالکیت/رضایت بیمار تأیید شود.
 - دامنهٔ `https://bagheri-clinic.ir` فرض شده است.
+
+## Launch implementation assumptions
+
+- This is a single-doctor calendar. A MySQL lock on the existing `weekly_hours` settings row serializes appointment creation even on an empty day; SQLite uses `BEGIN IMMEDIATE`. Production tables must use InnoDB.
+- Existing historical `created_at` values retain their stored values. New application timestamps are written explicitly in Tehran local time; no guessed historical timezone migration is performed.
+- Human date entry accepts Jalali years 1300–1500 with Persian, Arabic or Latin digits; Gregorian fields remain machine-only compatibility fields in existing APIs.
+- Local baseline originally required an unavailable admin password. The local SQLite `admin` password was changed for baseline testing; production credentials and config were not changed. Set a fresh local password before using that account outside automated tests.

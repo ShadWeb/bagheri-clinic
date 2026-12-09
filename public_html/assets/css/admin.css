@@ -95,6 +95,16 @@ tbody tr:hover{background:#fbfcfc}
 .alert{border:1px solid #ecc7c7;background:#fbecec;color:#8f2f2f;border-radius:11px;padding:10px 13px;font-size:12.5px;margin:10px 0}
 .alert.info{border-color:#bfe0e0;background:var(--accent-s);color:var(--accent-d)}
 .mono{font-family:Consolas,monospace;direction:ltr;text-align:left;background:#f4f6f7;border-radius:8px;padding:10px 12px;font-size:12px;overflow-x:auto}
+.jalali-panel{width:min(100%,340px);padding:12px;border:1px solid var(--gray);border-radius:12px;background:#fff;margin-bottom:12px}
+.jalali-panel[hidden]{display:none}
+.jalali-head{display:flex;gap:8px;margin-bottom:10px}
+.jalali-head select{min-width:0;flex:1;font:inherit;padding:8px;border:1px solid var(--gray);border-radius:8px}
+.jalali-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));text-align:center;gap:3px}
+.jalali-grid button{font:inherit;border:0;background:var(--accent-s);min-height:40px;cursor:pointer;border-radius:6px;color:var(--ink)}
+.jalali-grid .friday{color:#923535;background:#fff0f0}
+.quick-filters{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;align-items:center}
+:focus-visible{outline:3px solid var(--accent-d);outline-offset:3px}
+.adm-brand,.adm-brand span{min-width:0;white-space:normal}.adm-container,.card{min-width:0;overflow-wrap:anywhere}
 @media(max-width:900px){.stat-cards{grid-template-columns:1fr 1fr}.grid3,.grid4{grid-template-columns:1fr 1fr}}
 @media(max-width:620px){
   .grid2,.grid3,.grid4{grid-template-columns:1fr}

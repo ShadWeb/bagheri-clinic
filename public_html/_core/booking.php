@@ -8,7 +8,7 @@ function clinic_tz(): DateTimeZone
 
 function time_to_min(?string $time): ?int
 {
-    if (!is_string($time) || !preg_match('/^([01]\d|2[0-3]):([0-5]\d)$/', $time, $m)) {
+    if (!is_string($time) || !preg_match('/^([01]\d|2[0-3]):([0-5]\d)(?::00)?$/', en_digits($time), $m)) {
         return null;
     }
     return ((int) $m[1]) * 60 + (int) $m[2];
@@ -74,7 +74,7 @@ function booked_intervals(string $date): array
         $rows = $stmt->fetchAll();
     } catch (Throwable $e) {
         app_log('error', 'booked_intervals failed', ['date' => $date, 'error' => $e->getMessage()]);
-        return [];
+        throw $e;
     }
     $out = [];
     foreach ($rows as $row) {
@@ -110,7 +110,7 @@ function slot_is_available(string $date, string $time, int $duration, bool $isAd
         return false;
     }
     $slotStep = max(10, (int) setting('slot_minutes', 30));
-    $duration = max(10, $duration);
+    $duration = max($slotStep, $duration);
     $breakStart = time_to_min((string) setting('break_start', ''));
     $breakEnd = time_to_min((string) setting('break_end', ''));
     $now = new DateTimeImmutable('now', clinic_tz());
@@ -165,7 +165,7 @@ function slots_for_date(string $date, bool $isAdmin = false, ?int $duration = nu
     $breakStart = time_to_min((string) setting('break_start', ''));
     $breakEnd = time_to_min((string) setting('break_end', ''));
     $busy = booked_intervals($date);
-    $requiredDuration = max(10, (int) ($duration ?? $slot));
+    $requiredDuration = max($slot, (int) ($duration ?? $slot));
 
     $now = new DateTimeImmutable('now', clinic_tz());
     $nowMin = ($date === $now->format('Y-m-d'))
@@ -285,8 +285,11 @@ function create_appointment(array $in, string $source = 'online', string $status
             db()->exec('BEGIN IMMEDIATE');
         } else {
             db()->beginTransaction();
-            $lock = db()->prepare('SELECT id FROM appointments WHERE slot_date = ? AND active_flag = 1 FOR UPDATE');
-            $lock->execute([$date]);
+            // Lock an existing row before reading any appointments. Locking
+            // only appointments cannot protect an empty day on all MySQL
+            // isolation levels. All writes use this same single-clinic mutex.
+            $lock = db()->prepare("SELECT skey FROM settings WHERE skey = 'weekly_hours' FOR UPDATE");
+            $lock->execute();
             $lock->fetchAll();
         }
 

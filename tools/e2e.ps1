@@ -104,6 +104,8 @@ $appts = Invoke-WebRequest -Uri "$base/admin/appointments.php?status=pending" -W
 Check 'appointments 200' ($appts.StatusCode -eq 200) $appts.StatusCode
 Check 'appointments finds pending' ($appts.Content -match 'تست خودکار')
 Check 'appointments filter selected' ($appts.Content -match 'value="pending" selected')
+Check 'admin Jalali date pickers' ($appts.Content -match 'data-jalali-picker' -and $appts.Content -notmatch 'type="date"')
+Check 'admin no Gregorian visible labels' ($appts.Content -notmatch '\(میلادی\)')
 
 $apptCsrf = [regex]::Match($appts.Content, 'name="csrf" value="([^"]+)"').Groups[1].Value
 $confirm = Invoke-WebRequest -Uri "$base/admin/appointments.php" -Method POST -WebSession $admin -Body @{ csrf = $apptCsrf; action = 'status'; id = $appointmentId; status = 'confirmed'; return = 'appointments.php?status=pending' } -UseBasicParsing
@@ -201,6 +203,13 @@ Check 'manual duplicate blocked' ($manDup.Content -match 'این ساعت همی
 # 17. Admin backfill for a past date
 $back = Invoke-WebRequest -Uri "$base/admin/appointments.php" -Method POST -WebSession $admin -Body @{ csrf = $manCsrf; action = 'create'; name = 'تست خودکار'; phone = '09120000010'; service_id = "$serviceId"; date = '2020-01-01'; time = '12:00'; status = 'done'; note = 'گذشته' } -UseBasicParsing
 Check 'manual backfill past date' ($back.Content -match 'نوبت دستی برای')
+# Shared date conversion and leap-year regressions (Node is test-only).
+& php (Join-Path $PSScriptRoot 'test_jalali.php')
+Check 'PHP Jalali long range' ($LASTEXITCODE -eq 0)
+$env:PHP_BINARY = (& php -r 'echo PHP_BINARY;')
+& node (Join-Path $PSScriptRoot 'test_jalali.js')
+Check 'PHP and JS Jalali parity' ($LASTEXITCODE -eq 0)
+
 # Cleanup local test rows
 & php (Join-Path $PSScriptRoot 'reset_test.php') | Out-Null
 Write-Output "----"

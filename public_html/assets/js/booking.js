@@ -103,9 +103,9 @@
       const disabled = dateG < todayG || dateG > maxG;
       const selected = state.dateG === dateG;
       const current = dateG === todayG;
-      html += '<button type="button" class="cal-day" data-date="' + dateG + '" data-day="' + day + '"'
+      html += '<button type="button" class="cal-day' + ((startCol + day - 1) % 7 === 6 ? ' friday' : '') + '" data-date="' + dateG + '" data-day="' + day + '"'
         + (disabled ? ' disabled' : '')
-        + (selected ? ' aria-selected="true"' : '')
+        + ' aria-pressed="' + String(selected) + '"'
         + (current ? ' aria-current="date"' : '')
          + ' aria-label="' + toFa(day) + ' ' + J.MONTHS[m - 1] + '">' + toFa(day) + '</button>';
     }

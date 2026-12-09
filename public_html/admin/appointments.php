@@ -6,7 +6,7 @@ require_admin();
 
 $errors = [];
 $old = [];
-$today = date('Y-m-d');
+$today = (new DateTimeImmutable('today', clinic_tz()))->format('Y-m-d');
 
 /* ------------------------------------------------------------------ actions */
 if (is_post()) {
@@ -77,7 +77,8 @@ if (is_post()) {
             'name'       => (string) ($_POST['name'] ?? ''),
             'phone'      => (string) ($_POST['phone'] ?? ''),
             'service_id' => (int) ($_POST['service_id'] ?? 0),
-            'date'       => (string) ($_POST['date'] ?? ''),
+            'date'       => jalali_string_to_gregorian((string) ($_POST['date_fa'] ?? ''))
+                ?? en_digits(trim((string) ($_POST['date'] ?? ''))),
             'time'       => (string) ($_POST['time'] ?? ''),
             'note'       => (string) ($_POST['note'] ?? ''),
         ], 'admin', (string) ($_POST['status'] ?? 'confirmed'), true);
@@ -100,8 +101,10 @@ if (is_post()) {
 
 /* ------------------------------------------------------------------ filters */
 $statusFilter = (string) ($_GET['status'] ?? '');
-$from = en_digits(trim((string) ($_GET['from'] ?? '')));
-$to = en_digits(trim((string) ($_GET['to'] ?? '')));
+$fromFa = normalize_text((string) ($_GET['from_fa'] ?? ''), 30);
+$toFa = normalize_text((string) ($_GET['to_fa'] ?? ''), 30);
+$from = jalali_string_to_gregorian($fromFa) ?? en_digits(trim((string) ($_GET['from'] ?? '')));
+$to = jalali_string_to_gregorian($toFa) ?? en_digits(trim((string) ($_GET['to'] ?? '')));
 $q = normalize_text((string) ($_GET['q'] ?? ''), 60);
 $serviceFilter = (int) ($_GET['service'] ?? 0);
 $page = max(1, (int) ($_GET['page'] ?? 1));
@@ -116,6 +119,24 @@ if (!valid_gregorian_date($from)) {
 }
 if (!valid_gregorian_date($to)) {
     $to = '';
+}
+if ($from !== '' && $fromFa === '') {
+    $fromFa = jalali_input_value($from);
+}
+if ($to !== '' && $toFa === '') {
+    $toFa = jalali_input_value($to);
+}
+$quick = (string) ($_GET['quick'] ?? '');
+if (in_array($quick, ['today', 'tomorrow', 'week'], true)) {
+    $start = new DateTimeImmutable('today', clinic_tz());
+    if ($quick === 'tomorrow') $start = $start->modify('+1 day');
+    $end = $start;
+    if ($quick === 'week') {
+        $start = $start->modify('-' . (((int) $start->format('w') + 1) % 7) . ' days');
+        $end = $start->modify('+6 days');
+    }
+    $from = $start->format('Y-m-d'); $to = $end->format('Y-m-d');
+    $fromFa = jalali_input_value($from); $toFa = jalali_input_value($to);
 }
 
 $where = [];
@@ -169,8 +190,8 @@ $pages = max(1, (int) ceil($totalRows / $perPage));
 
 $queryBase = array_filter([
     'status'  => $statusFilter,
-    'from'    => $from,
-    'to'      => $to,
+    'from_fa' => $fromFa,
+    'to_fa'   => $toFa,
     'q'       => $q,
     'service' => $serviceFilter ?: '',
 ], static fn($v) => $v !== '' && $v !== 0);
@@ -207,8 +228,8 @@ if ($errors): ?>
         <?php endforeach; ?>
       </select>
     </label>
-    <label class="field"><span>از تاریخ (میلادی)</span><input type="date" name="from" value="<?= e($from) ?>"></label>
-    <label class="field"><span>تا تاریخ (میلادی)</span><input type="date" name="to" value="<?= e($to) ?>"></label>
+      <label class="field"><span>از تاریخ (شمسی)</span><input type="text" name="from_fa" value="<?= e($fromFa) ?>" data-jalali-picker autocomplete="off" inputmode="numeric" placeholder="۱۴۰۵/۰۱/۰۱"></label>
+      <label class="field"><span>تا تاریخ (شمسی)</span><input type="text" name="to_fa" value="<?= e($toFa) ?>" data-jalali-picker autocomplete="off" inputmode="numeric" placeholder="۱۴۰۵/۰۱/۰۱"></label>
     <label class="field"><span>خدمت</span>
       <select name="service">
         <option value="">همه</option>
@@ -218,9 +239,15 @@ if ($errors): ?>
       </select>
     </label>
     <label class="field"><span>جستجو (نام یا موبایل)</span><input type="search" name="q" value="<?= e($q) ?>" placeholder="مثلاً ۰۹۱۲…"></label>
-    <button class="abtn primary" type="submit">اعمال فیلتر</button>
-    <a class="abtn ghost" href="appointments.php">پاک کردن</a>
-  </form>
+      <button class="abtn primary" type="submit">اعمال فیلتر</button>
+      <a class="abtn ghost" href="appointments.php">پاک کردن</a>
+    </form>
+    <div class="quick-filters" aria-label="فیلترهای سریع">
+      <span>فیلتر سریع:</span>
+      <a class="abtn sm" href="appointments.php?quick=today">امروز</a>
+      <a class="abtn sm" href="appointments.php?quick=tomorrow">فردا</a>
+      <a class="abtn sm" href="appointments.php?quick=week">این هفته</a>
+    </div>
 </div>
 
 <div class="card">
@@ -230,7 +257,7 @@ if ($errors): ?>
     <div class="table-wrap">
       <table>
         <thead>
-          <tr><th>#</th><th>تاریخ</th><th>ساعت</th><th>نام</th><th>موبایل</th><th>خدمت</th><th>وضعیت</th><th>منبع</th><th>اقدام</th></tr>
+            <tr><th>#</th><th>تاریخ</th><th>ساعت</th><th>نام</th><th>موبایل</th><th>خدمت</th><th>وضعیت</th><th>منبع</th><th>ثبت</th><th>اقدام</th></tr>
         </thead>
         <tbody>
         <?php foreach ($rows as $row): ?>
@@ -245,7 +272,8 @@ if ($errors): ?>
             <td dir="ltr"><a href="tel:<?= e($row['phone']) ?>"><?= e(fa_digits($row['phone'])) ?></a></td>
             <td><?= e($row['service_title'] ?? '—') ?></td>
             <td><?= admin_status_badge((string) $row['status']) ?></td>
-            <td><?= $row['source'] === 'admin' ? 'دستی' : 'آنلاین' ?></td>
+            <td><?= $row['source'] === 'admin' ? 'دستی' : ($row['source'] === 'chat' ? 'دستیار' : 'آنلاین') ?></td>
+            <td><?= e(fa_datetime((string) ($row['created_at'] ?? ''))) ?></td>
             <td>
               <div class="actions">
                 <?php if ($row['status'] !== 'confirmed' && $row['status'] !== 'done'): ?>
@@ -308,7 +336,7 @@ if ($errors): ?>
 
 <div class="card" id="new">
   <h2>ثبت نوبت دستی (تلفنی یا حضوری)</h2>
-  <p class="hint">تاریخ میلادی را انتخاب کنید؛ معادل شمسی زیر آن نمایش داده می‌شود. ساعت باید داخل ساعت کاری و آزاد باشد.</p>
+  <p class="hint">تاریخ را به شمسی انتخاب کنید؛ دادهٔ میلادی فقط در پایگاه داده ذخیره می‌شود. ساعت باید داخل ساعت کاری و آزاد باشد.</p>
   <form method="post" action="appointments.php">
     <?= csrf_field() ?>
     <input type="hidden" name="action" value="create">
@@ -324,7 +352,8 @@ if ($errors): ?>
           <?php endforeach; ?>
         </select>
       </label>
-      <label class="field"><span>تاریخ (میلادی)</span><input type="date" name="date" required value="<?= e($old['date'] ?? '') ?>" data-jalali="<?= e($old['date'] ?? '') ?>"><span class="hint" data-jalali-out><?= !empty($old['date']) && valid_gregorian_date((string) $old['date']) ? e(fa_date((string) $old['date'], true)) : '' ?></span></label>
+      <?php $oldDateG = jalali_string_to_gregorian((string) ($old['date_fa'] ?? '')) ?? en_digits(trim((string) ($old['date'] ?? ''))); ?>
+      <label class="field"><span>تاریخ (شمسی)</span><input type="text" name="date_fa" required value="<?= e($old['date_fa'] ?? jalali_input_value($oldDateG)) ?>" data-jalali-picker autocomplete="off" inputmode="numeric" placeholder="۱۴۰۵/۰۱/۰۱"><span class="hint">مثلاً ۱۴۰۵/۰۱/۱۵</span></label>
       <label class="field"><span>ساعت</span><input type="time" name="time" required value="<?= e($old['time'] ?? '') ?>"></label>
       <label class="field"><span>وضعیت اولیه</span>
         <select name="status">

@@ -20,6 +20,7 @@ Production-ready RTL Persian landing page + real appointment booking + admin pan
 │  ├─ assets/css/admin.css      # admin panel styles
 │  ├─ assets/js/main.js         # extracted reference JS (nav, reveal, counters, lightbox)
 │  ├─ assets/js/booking.js      # Jalali picker, slots fetch, booking submit
+│  ├─ assets/js/jalali.js       # single JS converter used by booking/admin
 │  ├─ assets/js/admin.js        # admin helpers (confirm dialogs, slot preview)
 │  ├─ assets/img/*.webp         # 21 images extracted from reference HTML
 │  ├─ assets/fonts/*.woff2      # Vazirmatn 6 weights
@@ -39,9 +40,9 @@ Production-ready RTL Persian landing page + real appointment booking + admin pan
 ├─ storage/                     # sqlite db, logs, rate limit, install lock (gitignored)
 ├─ tools/
 │  ├─ extract.py                # one-off image/CSS/JS extractor (reference HTML → assets)
-│  ├─ test_jalali.php           # Jalali round-trip test (2020–2030, 0 mismatches)
+│  ├─ test_jalali.php / .js     # every day 1300–1500; 4,824 cross-language samples
 │  ├─ reset_test.php            # restores local test settings, deletes test rows
-│  └─ e2e.ps1                   # end-to-end API/admin tests (54 checks)
+│  └─ e2e.ps1                   # end-to-end API/admin tests (58 checks)
 ├─ PROJECT_MAP.md / README.md
 └─ bagheri-clinic.html          # original reference (untouched, gitignored, not deployed)
 ```
@@ -77,6 +78,7 @@ Production-ready RTL Persian landing page + real appointment booking + admin pan
 - Phase 6 SEO/hardening/deploy docs: DONE.
 - Phase 7 automated E2E: DONE — `tools/e2e.ps1` 54/54 local checks after the Phase A regression additions.
 - Phase A focused audit: DONE — fixed Tehran timezone consistency, service-duration slot guards, malformed JSON handling, login throttling, logout CSRF, and private-path hosting fallback.
+- Phase B Jalali: DONE — shared PHP/JS converters, admin Jalali pickers/filters/holidays, Persian timestamps and time controls, Saturday-first calendar and highlighted Fridays. PHP+JS each pass 73,414 round trips; 4,824 samples match. E2E 58/58.
 - Three.js: intentionally skipped (kept the page light; revisit only if requested).
 
 ## Implemented notes
@@ -100,4 +102,4 @@ Production-ready RTL Persian landing page + real appointment booking + admin pan
 - Reference images are generic/stock-like; owner supplied them; provenance recorded.
 - No SMS/payment/multi-doctor/blog (hooks only).
 - Application time is intentionally fixed to `Asia/Tehran`, regardless of the hosting account timezone; MySQL session timezone is set where the host permits it and timestamps are explicitly written by the application.
-- Local browser/Lighthouse inspection is not available in this shell-only pass; PHP syntax, JS syntax, Jalali, and E2E regressions were run.
+- Browser automation tools are absent; local Chrome was located for the Phase C mobile/Lighthouse checks.

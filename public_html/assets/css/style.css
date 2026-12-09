@@ -341,7 +341,9 @@ footer li.row .i{color:var(--accent);margin-top:6px}
 .cal-day{height:40px;border:0;background:transparent;border-radius:10px;font:700 13.5px 'Vazirmatn';color:var(--ink);cursor:pointer}
 .cal-day:hover:not(:disabled){background:var(--accent-s);color:var(--accent-d)}
 .cal-day[aria-current="date"]{outline:1.5px solid var(--accent)}
-.cal-day[aria-selected="true"]{background:var(--accent);color:#fff}
+.cal-day[aria-pressed="true"]{background:var(--accent-d);color:#fff}
+.cal-week span:last-child,.cal-day.friday{color:#923535}
+.cal-day.friday[aria-pressed="true"]{color:#fff}
 .cal-day:disabled{opacity:.28;cursor:not-allowed}
 .cal-day.empty{visibility:hidden}
 .cal-foot{display:flex;justify-content:space-between;align-items:center;margin-top:10px;font-size:11.5px;color:var(--text)}

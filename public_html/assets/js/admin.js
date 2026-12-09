@@ -17,35 +17,72 @@
     const form = event.target;
     if (!(form instanceof HTMLFormElement)) return;
     const button = form.querySelector('button[type="submit"]');
-    if (!button || button.dataset.busy === '1') return;
+    if (!button) return;
+    if (button.dataset.busy === '1') { event.preventDefault(); return; }
     button.dataset.busy = '1';
     setTimeout(() => { button.dataset.busy = '0'; }, 4000);
   });
 
-  // ------------------------------------------------------------- Jalali preview
-  function describe(isoDate) {
-    return window.BagheriJalali ? window.BagheriJalali.describe(isoDate) : '';
-  }
-
-  document.querySelectorAll('[data-jalali]').forEach((input) => {
-    if (!(input instanceof HTMLInputElement)) return;
-    let output = input.parentElement ? input.parentElement.querySelector('[data-jalali-out]') : null;
-    if (!output) {
-      output = document.createElement('span');
-      output.className = 'hint';
-      output.setAttribute('data-jalali-out', '');
-      input.insertAdjacentElement('afterend', output);
-    }
+  // Shared Jalali picker also allows typing, including when JavaScript is off.
+  const J = window.BagheriJalali;
+  if (J) document.querySelectorAll('[data-jalali-picker]').forEach((input) => {
+    const panel = document.createElement('div');
+    panel.className = 'jalali-panel';
+    panel.hidden = true;
+    panel.setAttribute('role', 'group');
+    panel.setAttribute('aria-label', 'انتخاب تاریخ شمسی');
+    // Keep the picker outside <label>, so its buttons cannot activate the input.
+    input.closest('label').insertAdjacentElement('afterend', panel);
+    let view = J.g2j(...document.body.dataset.today.split('-').map(Number));
     const render = () => {
-      output.textContent = input.value ? describe(input.value) : '';
+      panel.replaceChildren();
+      const head = document.createElement('div'); head.className = 'jalali-head';
+      const year = document.createElement('select'); year.setAttribute('aria-label', 'سال');
+      for (let y = 1300; y <= 1500; y++) {
+        const option = new Option(J.toFa(y), String(y)); option.selected = y === view[0]; year.add(option);
+      }
+      const month = document.createElement('select'); month.setAttribute('aria-label', 'ماه');
+      J.MONTHS.forEach((name, index) => { const option = new Option(name, String(index + 1)); option.selected = index + 1 === view[1]; month.add(option); });
+      head.append(year, month); panel.append(head);
+      year.onchange = () => { view[0] = Number(year.value); render(); };
+      month.onchange = () => { view[1] = Number(month.value); render(); };
+      const grid = document.createElement('div'); grid.className = 'jalali-grid';
+      ['ش','ی','د','س','چ','پ','ج'].forEach((name) => { const s = document.createElement('span'); s.textContent = name; grid.append(s); });
+      const [gy, gm, gd] = J.j2g(view[0], view[1], 1);
+      const offset = (new Date(Date.UTC(gy, gm - 1, gd)).getUTCDay() + 1) % 7;
+      for (let n = 0; n < offset; n++) grid.append(document.createElement('span'));
+      for (let day = 1; day <= J.monthDays(view[0], view[1]); day++) {
+        const b = document.createElement('button'); b.type = 'button'; b.textContent = J.toFa(day);
+        if ((offset + day - 1) % 7 === 6) b.className = 'friday';
+        b.setAttribute('aria-label', J.toFa(day) + ' ' + J.MONTHS[view[1] - 1] + ' ' + J.toFa(view[0]));
+        b.onclick = () => {
+          input.value = J.toFa(`${view[0]}/${String(view[1]).padStart(2, '0')}/${String(day).padStart(2, '0')}`);
+          input.setCustomValidity(''); panel.hidden = true; input.focus();
+        };
+        grid.append(b);
+      }
+      panel.append(grid);
+      const close = document.createElement('button'); close.type = 'button'; close.className = 'abtn'; close.textContent = 'بستن تقویم';
+      close.onclick = () => { panel.hidden = true; input.focus(); }; panel.append(close);
     };
-    input.addEventListener('input', render);
-    input.addEventListener('change', render);
-    render();
+    input.addEventListener('click', () => {
+      const parsed = J.parse(input.value); if (parsed) view = parsed;
+      panel.hidden = !panel.hidden; if (!panel.hidden) render();
+    });
+    input.addEventListener('input', () => { input.setCustomValidity(input.value && !J.parse(input.value) ? 'تاریخ شمسی معتبر وارد کنید.' : ''); });
+    document.addEventListener('keydown', (event) => { if (event.key === 'Escape') panel.hidden = true; });
+  });
+
+  // Native time controls use Latin digits on many browsers. Human input stays
+  // Persian; PHP normalizes it before validating/storing HH:MM.
+  if (J) document.querySelectorAll('input[type="time"]').forEach((input) => {
+    input.type = 'text'; input.inputMode = 'numeric'; input.maxLength = 5;
+    input.value = J.toFa(input.value); input.placeholder = '۱۲:۰۰';
+    input.addEventListener('blur', () => { input.value = J.toFa(input.value); });
   });
 
   // -------------------------------------------------------- phone normalization
-  document.querySelectorAll('input[inputmode="numeric"], input[name="phone"]').forEach((input) => {
+  document.querySelectorAll('input[name="phone"]').forEach((input) => {
     if (!(input instanceof HTMLInputElement)) return;
     input.addEventListener('blur', () => {
       const converted = input.value

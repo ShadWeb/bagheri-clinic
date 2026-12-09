@@ -158,6 +158,14 @@ function jalali_string_to_gregorian(string $value): ?string
     return sprintf('%04d-%02d-%02d', $gy, $gm, $gd);
 }
 
+function jalali_input_value(string $date): string
+{
+    if (!valid_gregorian_date($date)) return '';
+    [$gy, $gm, $gd] = array_map('intval', explode('-', $date));
+    [$jy, $jm, $jd] = gregorian_to_jalali($gy, $gm, $gd);
+    return fa_digits(sprintf('%04d/%02d/%02d', $jy, $jm, $jd));
+}
+
 function fa_datetime(?string $value): string
 {
     if (!$value) {

@@ -115,8 +115,8 @@ if (is_post()) {
         }
         $new['max_days_ahead'] = (string) $maxDays;
 
-        $breakStart = trim((string) ($_POST['break_start'] ?? ''));
-        $breakEnd = trim((string) ($_POST['break_end'] ?? ''));
+        $breakStart = en_digits(trim((string) ($_POST['break_start'] ?? '')));
+        $breakEnd = en_digits(trim((string) ($_POST['break_end'] ?? '')));
         if (($breakStart === '') !== ($breakEnd === '')) {
             $errors['break_start'] = 'شروع و پایان استراحت را با هم وارد کنید یا هر دو را خالی بگذارید.';
         } elseif ($breakStart !== '') {
@@ -137,8 +137,8 @@ if (is_post()) {
             $ranges = [];
             for ($index = 0; $index < 2; $index++) {
                 [$start, $end] = $rangeValue($day, $index);
-                $start = trim($start);
-                $end = trim($end);
+                $start = en_digits(trim($start));
+                $end = en_digits(trim($end));
                 if ($start === '' && $end === '') {
                     continue;
                 }
@@ -179,7 +179,8 @@ if (is_post()) {
     }
 
     if ($action === 'dayoff_add') {
-        $date = en_digits(trim((string) ($_POST['date'] ?? '')));
+        $date = jalali_string_to_gregorian((string) ($_POST['date_fa'] ?? ''))
+            ?? en_digits(trim((string) ($_POST['date'] ?? '')));
         $reason = normalize_text((string) ($_POST['reason'] ?? ''), 190);
         if (!valid_gregorian_date($date)) {
             flash_set('error', 'تاریخ تعطیلی معتبر نیست.');
@@ -336,7 +337,7 @@ admin_flash();
   <form method="post" action="settings.php" class="filter-form">
     <?= csrf_field() ?>
     <input type="hidden" name="action" value="dayoff_add">
-    <label class="field"><span>تاریخ (میلادی)</span><input type="date" name="date" required data-jalali></label>
+    <label class="field"><span>تاریخ (شمسی)</span><input type="text" name="date_fa" required data-jalali-picker autocomplete="off" inputmode="numeric" placeholder="۱۴۰۵/۰۱/۰۱"></label>
     <label class="field"><span>علت (اختیاری)</span><input name="reason" maxlength="190" placeholder="تعطیل رسمی"></label>
     <button class="abtn primary" type="submit">افزودن تعطیلی</button>
   </form>

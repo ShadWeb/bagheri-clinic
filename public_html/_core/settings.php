@@ -41,7 +41,7 @@ function settings_cache(bool $refresh = false): array
 function setting(string $key, $default = null)
 {
     $cache = settings_cache();
-    if (array_key_exists($key, $cache) && $cache[$key] !== null && $cache[$key] !== '') {
+    if (array_key_exists($key, $cache) && $cache[$key] !== null) {
         return $cache[$key];
     }
     $fallback = clinic_value($key, $default);

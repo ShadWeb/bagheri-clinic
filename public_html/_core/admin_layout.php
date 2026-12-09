@@ -30,7 +30,7 @@ function admin_head(string $title, string $active = ''): void
 <link rel="icon" href="../favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../assets/css/admin.css">
 </head>
-<body>
+<body data-today="<?= e(date('Y-m-d')) ?>">
 <header class="adm-header">
   <div class="adm-container">
     <a class="adm-brand" href="index.php">
