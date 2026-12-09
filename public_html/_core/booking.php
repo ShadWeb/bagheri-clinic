@@ -31,7 +31,7 @@ function day_off_reason(string $date): ?string
         }
         return $reason === '' ? 'تعطیل' : (string) $reason;
     } catch (Throwable $e) {
-        return null;
+        throw $e;
     }
 }
 
@@ -212,6 +212,11 @@ function slots_for_date(string $date, bool $isAdmin = false, ?int $duration = nu
 function validate_booking(array $in, bool $isAdmin = false): array
 {
     $errors = [];
+    foreach (['name', 'phone', 'date', 'time', 'note', 'service_id'] as $field) {
+        if (isset($in[$field]) && !is_string($in[$field]) && !is_int($in[$field])) {
+            return [[], [$field => 'دادهٔ ارسالی معتبر نیست.']];
+        }
+    }
     $name = normalize_text((string) ($in['name'] ?? ''), 80);
     if (mb_strlen($name, 'UTF-8') < 2) {
         $errors['name'] = 'نام و نام خانوادگی را وارد کنید.';
@@ -385,6 +390,33 @@ function find_appointment(int $id): ?array
     }
 }
 
+/** Use the same clinic mutex for reactivations as for new appointments. */
+function change_appointment_status(int $id, string $status): bool
+{
+    $sqlite = db_driver() === 'sqlite';
+    try {
+        if ($sqlite) db()->exec('BEGIN IMMEDIATE');
+        else {
+            db()->beginTransaction();
+            db()->query("SELECT skey FROM settings WHERE skey = 'weekly_hours' FOR UPDATE")->fetchAll();
+        }
+        $appointment = find_appointment($id);
+        if (!$appointment) throw new RuntimeException('Appointment not found');
+        if ($status !== 'cancelled' && empty($appointment['active_flag'])
+            && !slot_is_available($appointment['slot_date'], substr($appointment['slot_time'], 0, 5), (int) $appointment['duration_min'], true)) {
+            if ($sqlite) db()->exec('ROLLBACK'); else db()->rollBack();
+            return false;
+        }
+        $stmt = db()->prepare('UPDATE appointments SET status = ?, active_flag = ? WHERE id = ?');
+        $stmt->execute([$status, $status === 'cancelled' ? null : 1, $id]);
+        if ($sqlite) db()->exec('COMMIT'); else db()->commit();
+        return true;
+    } catch (Throwable $e) {
+        try { if ($sqlite) db()->exec('ROLLBACK'); elseif (db()->inTransaction()) db()->rollBack(); } catch (Throwable $ignored) { }
+        throw $e;
+    }
+}
+
 function appointment_status_fa(string $status): string
 {
     return match ($status) {
@@ -422,11 +454,6 @@ function notify_new_appointment(array $appointment): void
 {
     app_log('info', 'new appointment', [
         'id'         => $appointment['id'] ?? null,
-        'name'       => $appointment['name'] ?? null,
-        'phone'      => $appointment['phone'] ?? null,
-        'service'    => $appointment['service_title'] ?? null,
-        'slot_date'  => $appointment['slot_date'] ?? null,
-        'slot_time'  => $appointment['slot_time'] ?? null,
         'status'     => $appointment['status'] ?? null,
         'source'     => $appointment['source'] ?? null,
     ]);

@@ -104,6 +104,7 @@ tbody tr:hover{background:#fbfcfc}
 .jalali-grid .friday{color:#923535;background:#fff0f0}
 .quick-filters{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;align-items:center}
 :focus-visible{outline:3px solid var(--accent-d);outline-offset:3px}
+.abtn.primary,.adm-nav a.on{background:var(--accent-d);border-color:var(--accent-d)}
 .adm-brand,.adm-brand span{min-width:0;white-space:normal}.adm-container,.card{min-width:0;overflow-wrap:anywhere}
 @media(max-width:900px){.stat-cards{grid-template-columns:1fr 1fr}.grid3,.grid4{grid-template-columns:1fr 1fr}}
 @media(max-width:620px){

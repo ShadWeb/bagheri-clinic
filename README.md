@@ -81,8 +81,8 @@ powershell -ExecutionPolicy Bypass -File tools\e2e.ps1
 ```
 /home/USERNAME/
 ├─ config.php
-├─ lib/jalali.php
-├─ content/clinic.json
+├─ lib/                 (jalali.php + ai.php)
+├─ content/             (clinic.json + chat-system.fa.txt)
 ├─ storage/            (قابل نوشتن: 755 یا 775)
 └─ public_html/        ← محتوای پوشهٔ public_html پروژه
 ```
@@ -219,3 +219,6 @@ powershell -ExecutionPolicy Bypass -File tools\e2e.ps1
 - Existing historical `created_at` values retain their stored values. New application timestamps are written explicitly in Tehran local time; no guessed historical timezone migration is performed.
 - Human date entry accepts Jalali years 1300–1500 with Persian, Arabic or Latin digits; Gregorian fields remain machine-only compatibility fields in existing APIs.
 - Local baseline originally required an unavailable admin password. The local SQLite `admin` password was changed for baseline testing; production credentials and config were not changed. Set a fresh local password before using that account outside automated tests.
+
+Phase C verification: 60 API/admin/Jalali checks pass. Chrome layouts at 360, 390, 430 and 1280 pixels have no page overflow or JavaScript errors. Lighthouse Accessibility / Best Practices / SEO are 100 / 100 / 100. Booking confirmation supports `.ics` download; admin exports filtered CSV with UTF-8 BOM, Jalali dates and spreadsheet formula escaping.
+

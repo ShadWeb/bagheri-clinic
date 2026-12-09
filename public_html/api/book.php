@@ -24,8 +24,8 @@ if (!csrf_ok($input['csrf'] ?? '')) {
 }
 
 // Honeypot: real users never see or fill this field.
-if (trim((string) ($input['website'] ?? '')) !== '') {
-    app_log('info', 'booking honeypot triggered', ['name' => mb_substr((string) ($input['name'] ?? ''), 0, 40, 'UTF-8')]);
+if (!is_string($input['website'] ?? '') || trim($input['website'] ?? '') !== '') {
+    app_log('info', 'booking honeypot triggered');
     json_out(['ok' => true, 'spam' => true, 'appointment' => null]);
 }
 

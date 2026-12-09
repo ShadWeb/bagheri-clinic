@@ -1,6 +1,6 @@
 <?php
 declare(strict_types=1);
-require __DIR__ . '/_core/bootstrap.php';
+require_once __DIR__ . '/_core/bootstrap.php';
 
 /**
  * One-time installer.
@@ -10,7 +10,7 @@ require __DIR__ . '/_core/bootstrap.php';
  * disabled — but delete this file from the server after a successful install.
  */
 
-$lockFile = APP_ROOT . '/storage/installed.lock';
+$lockFile = ($CONFIG['storage_path'] ?? (APP_ROOT . '/storage')) . '/installed.lock';
 $alreadyInstalled = is_file($lockFile);
 $errors = [];
 $done = false;

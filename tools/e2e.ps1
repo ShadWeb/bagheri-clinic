@@ -1,7 +1,7 @@
 ﻿$ErrorActionPreference = 'Stop'
 
 # Local test hygiene: clear rate-limit buckets and previous test rows.
-$rateDir = Join-Path $PSScriptRoot '..\storage\ratelimit'
+$rateDir = if ($env:BAGHERI_TEST_CONFIG) { Join-Path (Split-Path $env:BAGHERI_TEST_CONFIG) 'ratelimit' } else { Join-Path $PSScriptRoot '..\storage\ratelimit' }
 if (Test-Path $rateDir) { Get-ChildItem $rateDir -File | Remove-Item -Force }
 & php (Join-Path $PSScriptRoot 'reset_test.php') | Out-Null
 $base = if ($env:E2E_BASE_URL) { $env:E2E_BASE_URL } else { 'http://localhost:8000' }
@@ -106,6 +106,10 @@ Check 'appointments finds pending' ($appts.Content -match 'تست خودکار')
 Check 'appointments filter selected' ($appts.Content -match 'value="pending" selected')
 Check 'admin Jalali date pickers' ($appts.Content -match 'data-jalali-picker' -and $appts.Content -notmatch 'type="date"')
 Check 'admin no Gregorian visible labels' ($appts.Content -notmatch '\(میلادی\)')
+$csv = Invoke-WebRequest -Uri "$base/admin/appointments.php?export=csv" -WebSession $admin -UseBasicParsing
+Check 'CSV UTF-8 and Jalali export' ($csv.Headers['Content-Type'] -match 'text/csv' -and $csv.Content -match 'تاریخ شمسی' -and $csv.Content -match 'تست خودکار')
+$quick = Invoke-WebRequest -Uri "$base/admin/appointments.php?quick=tomorrow" -WebSession $admin -UseBasicParsing
+Check 'admin quick filter' ($quick.Content -match 'فیلتر سریع' -and $quick.Content -match 'data-jalali-picker')
 
 $apptCsrf = [regex]::Match($appts.Content, 'name="csrf" value="([^"]+)"').Groups[1].Value
 $confirm = Invoke-WebRequest -Uri "$base/admin/appointments.php" -Method POST -WebSession $admin -Body @{ csrf = $apptCsrf; action = 'status'; id = $appointmentId; status = 'confirmed'; return = 'appointments.php?status=pending' } -UseBasicParsing
@@ -212,6 +216,12 @@ Check 'PHP and JS Jalali parity' ($LASTEXITCODE -eq 0)
 
 # Cleanup local test rows
 & php (Join-Path $PSScriptRoot 'reset_test.php') | Out-Null
+if ($env:E2E_CHAT -eq '1') {
+    & php (Join-Path $PSScriptRoot 'test_booking.php')
+    Check 'booking concurrency and security regressions' ($LASTEXITCODE -eq 0)
+    & php (Join-Path $PSScriptRoot 'test_chat.php')
+    Check 'chat mock regression suite' ($LASTEXITCODE -eq 0)
+}
 Write-Output "----"
 Write-Output "PASS=$ok FAIL=$fail"
 if ($fail -gt 0) { exit 1 }

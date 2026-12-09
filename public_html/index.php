@@ -102,7 +102,7 @@ if ($instagram !== '') {
 <meta property="og:image" content="<?= e($ogImage) ?>">
 <meta name="twitter:card" content="summary_large_image">
 <noscript><style>.rv{opacity:1;transform:none}</style></noscript>
-<script type="application/ld+json"><?= json_encode($ld, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT) ?></script>
+<script type="application/ld+json"><?= json_encode($ld, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?></script>
 </head>
 <body>
 <a class="skip-link" href="#booking">رفتن به فرم رزرو نوبت</a>
@@ -237,6 +237,11 @@ if ($instagram !== '') {
         <h2>درخواست نوبت ثبت شد</h2>
         <p>کلینیک برای تأیید نهایی با شما تماس می‌گیرد.</p>
         <dl id="bk-summary"></dl>
+        <div class="confirmation-actions">
+          <button class="btn" type="button" id="bk-calendar">افزودن به تقویم</button>
+          <?php if ($hasPhone): ?><a class="btn ghost" href="tel:<?= e($phoneRaw) ?>">تماس با کلینیک</a><?php endif; ?>
+          <?php if ($whatsapp !== ''): ?><a class="btn ghost" href="https://wa.me/<?= e($whatsapp) ?>" target="_blank" rel="noopener">واتساپ</a><?php endif; ?>
+        </div>
         <button class="btn ghost" type="button" id="bk-again">رزرو نوبت دیگر</button>
       </div>
     </div>
@@ -463,8 +468,9 @@ if ($instagram !== '') {
   <a class="mb-book" href="#booking"><svg class="i"><use href="#i-cal"/></svg>رزرو نوبت</a>
 </div>
 
-<div class="lb" id="lb"><img alt="نمایش تصویر"></div>
+<div class="lb" id="lb" role="dialog" aria-modal="true" aria-label="نمایش تصویر" tabindex="-1"><button type="button" class="lb-close" aria-label="بستن تصویر">×</button><img alt="نمایش تصویر"></div>
 <div class="toast" id="ts" role="status" aria-live="polite">درخواست شما ثبت شد؛ به‌زودی با شما تماس می‌گیریم.</div>
+
 
 <script src="assets/js/main.js" defer></script>
 <script src="assets/js/jalali.js" defer></script>

@@ -79,6 +79,8 @@ Production-ready RTL Persian landing page + real appointment booking + admin pan
 - Phase 7 automated E2E: DONE — `tools/e2e.ps1` 54/54 local checks after the Phase A regression additions.
 - Phase A focused audit: DONE — fixed Tehran timezone consistency, service-duration slot guards, malformed JSON handling, login throttling, logout CSRF, and private-path hosting fallback.
 - Phase B Jalali: DONE — shared PHP/JS converters, admin Jalali pickers/filters/holidays, Persian timestamps and time controls, Saturday-first calendar and highlighted Fridays. PHP+JS each pass 73,414 round trips; 4,824 samples match. E2E 58/58.
+- Phase C launch upgrades: DONE — safe confirmation rendering, .ics download, service slot refresh/recovery, Jalali UTF-8 BOM CSV export, quick filters and creation timestamps; keyboard gallery, mobile overflow fixes and higher contrast controls. E2E 60/60, Chrome at 360/390/430/1280px, Lighthouse A11y/BP/SEO 100/100/100.
+- Phase D assistant: implementation and mock tests in progress; final validation and deployment package follow.
 - Three.js: intentionally skipped (kept the page light; revisit only if requested).
 
 ## Implemented notes
@@ -102,4 +104,4 @@ Production-ready RTL Persian landing page + real appointment booking + admin pan
 - Reference images are generic/stock-like; owner supplied them; provenance recorded.
 - No SMS/payment/multi-doctor/blog (hooks only).
 - Application time is intentionally fixed to `Asia/Tehran`, regardless of the hosting account timezone; MySQL session timezone is set where the host permits it and timestamps are explicitly written by the application.
-- Browser automation tools are absent; local Chrome was located for the Phase C mobile/Lighthouse checks.
+- Test-only Playwright/Lighthouse dependencies are installed outside the repo; application deployment has no Node dependencies. Initial local performance score 85; static caching needs Apache/LiteSpeed rather than the PHP test server.

@@ -24,6 +24,11 @@
       nav.classList.remove('open');
       mb.setAttribute('aria-expanded', 'false');
     }));
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && nav.classList.contains('open')) {
+        nav.classList.remove('open'); mb.setAttribute('aria-expanded', 'false'); mb.focus();
+      }
+    });
   }
 
   // Scroll reveal
@@ -68,18 +73,24 @@
   const lb = $('#lb');
   const lbImg = lb ? $('img', lb) : null;
   if (lb && lbImg) {
+    let previousFocus;
+    const close = () => { lb.classList.remove('on'); if (previousFocus) previousFocus.focus(); };
     $$('.g-item').forEach((item) => {
+      item.setAttribute('role', 'button'); item.tabIndex = 0;
+      item.addEventListener('keydown', (event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); item.click(); } });
       item.addEventListener('click', () => {
         const img = $('img', item);
         if (!img) return;
         lbImg.src = img.src;
         lbImg.alt = img.alt || 'نمایش تصویر';
         lb.classList.add('on');
+        previousFocus = item; $('.lb-close', lb).focus();
       });
     });
-    lb.addEventListener('click', () => lb.classList.remove('on'));
+    lb.addEventListener('click', close);
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') lb.classList.remove('on');
+      if (e.key === 'Escape') close();
+      if (e.key === 'Tab' && lb.classList.contains('on')) { e.preventDefault(); $('.lb-close', lb).focus(); }
     });
   }
 

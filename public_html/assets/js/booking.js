@@ -35,6 +35,8 @@
   const successCard = $('#bk-success');
   const summary = $('#bk-summary');
   const serviceSelect = $('#bk-service');
+  let slotRequest = 0;
+  let confirmedAppointment = null;
 
   const state = {
     dateG: '',
@@ -152,6 +154,7 @@
   }
 
   async function loadSlots(dateG) {
+    const request = ++slotRequest;
     state.time = '';
     timeHidden.value = '';
     setSlotsMessage('');
@@ -160,6 +163,7 @@
       const serviceParam = serviceSelect && serviceSelect.value ? '&service_id=' + encodeURIComponent(serviceSelect.value) : '';
       const res = await fetch('api/slots.php?date=' + encodeURIComponent(dateG) + serviceParam, { headers: { Accept: 'application/json' } });
       const data = await res.json();
+      if (request !== slotRequest || dateG !== state.dateG) return;
       if (!data.ok) throw new Error(data.error || 'خطا');
       if (!Array.isArray(data.slots) || data.slots.length === 0) {
         setSlotsMessage(data.reason || 'برای این روز ساعت آزادی ثبت نشده است.');
@@ -184,6 +188,7 @@
         slotsBox.appendChild(btn);
       });
     } catch (err) {
+      if (request !== slotRequest) return;
       setSlotsMessage('دریافت ساعت‌های آزاد ناموفق بود. دوباره تلاش کنید.', true);
     }
   }
@@ -227,6 +232,7 @@
   }
 
   function showSuccess(appointment, local) {
+    confirmedAppointment = appointment;
     const a = appointment || {};
     const rows = [
       ['نام', a.name || local.name],
@@ -294,6 +300,22 @@
     }
   });
 
+  const calendar = $('#bk-calendar');
+  if (calendar) calendar.addEventListener('click', () => {
+    if (!confirmedAppointment) return;
+    const a = confirmedAppointment;
+    const escape = (value) => String(value || '').replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/,/g, '\\,').replace(/;/g, '\\;');
+    const start = new Date(`${a.date}T${a.time}:00+03:30`);
+    const end = new Date(start.getTime() + Math.max(10, a.duration_min || 30) * 60000);
+    const stamp = (date) => date.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+    const ics = ['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Bagheri Clinic//Booking//FA','CALSCALE:GREGORIAN','BEGIN:VEVENT',
+      `UID:booking-${a.id}-${stamp(start)}@bagheri-clinic`, `DTSTAMP:${stamp(new Date())}`, `DTSTART:${stamp(start)}`, `DTEND:${stamp(end)}`,
+      `SUMMARY:${escape('نوبت کلینیک دکتر باقری — ' + a.service)}`, `DESCRIPTION:${escape(a.date_fa + '، ساعت ' + a.time_fa + '؛ ' + a.status_fa)}`, 'END:VEVENT','END:VCALENDAR',''].join('\r\n');
+    const url = URL.createObjectURL(new Blob([ics], { type: 'text/calendar;charset=utf-8' }));
+    const link = document.createElement('a'); link.href = url; link.download = 'clinic-appointment.ics'; link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+
   if (serviceSelect) serviceSelect.addEventListener('change', () => {
     if (state.dateG) loadSlots(state.dateG);
   });
@@ -354,6 +376,7 @@
       if (option) {
         serviceSelect.value = id;
         serviceSelect.classList.remove('invalid');
+        if (state.dateG) loadSlots(state.dateG);
         if (!state.dateG) toast('تاریخ و ساعت نوبت را هم انتخاب کنید.', false);
       }
     });

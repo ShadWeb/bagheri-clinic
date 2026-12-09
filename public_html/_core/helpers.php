@@ -46,12 +46,17 @@ function app_log(string $level, string $message, array $context = []): void
     }
     $line = json_encode([
         'ts'      => date('c'),
+        'ts_fa'   => function_exists('fa_datetime') ? fa_datetime(date('Y-m-d H:i:s')) : '',
         'level'   => $level,
         'message' => $message,
         'context' => $context,
-        'ip'      => client_ip(),
+        'ip_hash' => hash_hmac('sha256', client_ip(), (string) ($CONFIG['app_secret'] ?? 'bagheri')),
         'uri'     => $_SERVER['REQUEST_URI'] ?? '',
     ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    foreach (['ai_api_key', 'ai_proxy_secret', 'app_secret'] as $secretKey) {
+        $secret = (string) ($CONFIG[$secretKey] ?? '');
+        if ($secret !== '') $line = str_replace($secret, '[REDACTED]', (string) $line);
+    }
     @file_put_contents($path, $line . PHP_EOL, FILE_APPEND | LOCK_EX);
 }
 
@@ -85,9 +90,10 @@ function csrf_field(): string
  * File-based sliding-window rate limiter (works without extra DB tables).
  * Returns false when the bucket is exhausted. Fails open on I/O errors.
  */
-function rate_limit_ok(string $bucket, int $max, int $window, bool $consume = true): bool
+function rate_limit_ok(string $bucket, int $max, int $window, bool $consume = true, bool $failClosed = false): bool
 {
-    $dir = APP_ROOT . '/storage/ratelimit';
+    global $CONFIG;
+    $dir = ($CONFIG['storage_path'] ?? (APP_ROOT . '/storage')) . '/ratelimit';
     if (!is_dir($dir)) {
         @mkdir($dir, 0775, true);
     }
@@ -95,11 +101,11 @@ function rate_limit_ok(string $bucket, int $max, int $window, bool $consume = tr
     $fh = @fopen($file, 'c+');
     if (!$fh) {
         app_log('warning', 'rate limiter unavailable', ['bucket' => $bucket]);
-        return true;
+        return !$failClosed;
     }
     if (!flock($fh, LOCK_EX)) {
         fclose($fh);
-        return true;
+        return !$failClosed;
     }
     $raw = stream_get_contents($fh);
     $hits = json_decode((string) $raw, true);
@@ -178,6 +184,9 @@ function request_json(): array
 {
     $ctype = $_SERVER['CONTENT_TYPE'] ?? '';
     if (stripos($ctype, 'application/json') !== false) {
+        if ((int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > 16384) {
+            json_out(['ok' => false, 'error' => 'دادهٔ ارسالی بیش از اندازه بزرگ است.'], 413);
+        }
         $raw = file_get_contents('php://input') ?: '';
         if (!mb_check_encoding($raw, 'UTF-8')) {
             json_out(['ok' => false, 'error' => 'دادهٔ ارسالی باید UTF-8 باشد.'], 400);
@@ -187,7 +196,7 @@ function request_json(): array
         } catch (JsonException $e) {
             json_out(['ok' => false, 'error' => 'بدنهٔ JSON معتبر نیست.'], 400);
         }
-        return is_array($data) ? $data : [];
+        return is_array($data) && !array_is_list($data) ? $data : [];
     }
     return $_POST;
 }

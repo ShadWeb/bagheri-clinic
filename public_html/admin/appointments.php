@@ -28,15 +28,11 @@ if (is_post()) {
         }
         if ($appointment['status'] !== $status) {
             try {
-                if ($status === 'cancelled') {
-                    $stmt = db()->prepare("UPDATE appointments SET status = 'cancelled', active_flag = NULL WHERE id = ?");
-                    $stmt->execute([$id]);
-                    app_log('info', 'appointment cancelled by admin', ['id' => $id]);
+                if (change_appointment_status($id, $status)) {
+                    flash_set('success', 'وضعیت نوبت به «' . appointment_status_fa($status) . '» تغییر کرد.');
                 } else {
-                    $stmt = db()->prepare('UPDATE appointments SET status = ?, active_flag = 1 WHERE id = ?');
-                    $stmt->execute([$status, $id]);
+                    flash_set('error', 'این ساعت یا بخشی از مدت خدمت قبلاً رزرو شده است؛ ساعت دیگری انتخاب کنید.');
                 }
-                flash_set('success', 'وضعیت نوبت به «' . appointment_status_fa($status) . '» تغییر کرد.');
             } catch (PDOException $e) {
                 $duplicate = $e->getCode() === '23000' || stripos($e->getMessage(), 'UNIQUE') !== false || stripos($e->getMessage(), 'Duplicate') !== false;
                 if ($duplicate) {
@@ -59,7 +55,7 @@ if (is_post()) {
             flash_set('error', 'برای حفظ سابقه، ابتدا نوبت را لغو کنید و سپس حذف کنید.');
         } else {
             try {
-                $stmt = db()->prepare('DELETE FROM appointments WHERE id = ?');
+                $stmt = db()->prepare("DELETE FROM appointments WHERE id = ? AND status = 'cancelled'");
                 $stmt->execute([$id]);
                 flash_set('success', 'نوبت لغوشده حذف شد.');
                 app_log('info', 'appointment deleted by admin', ['id' => $id]);
@@ -164,6 +160,25 @@ if ($q !== '') {
 }
 $whereSql = $where ? implode(' AND ', $where) : '1=1';
 
+if (($_GET['export'] ?? '') === 'csv') {
+    header('Content-Type: text/csv; charset=utf-8');
+    header('Content-Disposition: attachment; filename="clinic-appointments.csv"');
+    header('Cache-Control: no-store');
+    $out = fopen('php://output', 'wb');
+    fwrite($out, "\xEF\xBB\xBF");
+    fputcsv($out, ['پیگیری', 'تاریخ شمسی', 'روز', 'ساعت', 'نام', 'موبایل', 'خدمت', 'وضعیت', 'منبع', 'زمان ثبت', 'یادداشت'], ',', '"', '');
+    $csvStmt = db()->prepare("SELECT a.*, s.title AS service_title FROM appointments a LEFT JOIN services s ON s.id=a.service_id WHERE $whereSql ORDER BY a.slot_date DESC, a.slot_time DESC");
+    $csvStmt->execute($params);
+    while ($row = $csvStmt->fetch()) {
+        $cells = [fa_digits($row['id']), fa_date($row['slot_date']), fa_weekday((int) (new DateTimeImmutable($row['slot_date'], clinic_tz()))->format('w')), fa_digits(substr($row['slot_time'],0,5)), $row['name'], fa_digits($row['phone']), $row['service_title'] ?? '', appointment_status_fa($row['status']), $row['source'] === 'chat' ? 'دستیار' : ($row['source'] === 'admin' ? 'دستی' : 'آنلاین'), fa_datetime($row['created_at']), $row['note'] ?? ''];
+        // Spreadsheet formulas are untrusted input too.
+        $cells = array_map(static fn($v) => preg_match('/^[\s]*[=+@-]/u', (string) $v) ? "'" . $v : $v, $cells);
+        fputcsv($out, $cells, ',', '"', '');
+    }
+    fclose($out);
+    exit;
+}
+
 $totalRows = 0;
 $rows = [];
 $services = [];
@@ -215,7 +230,7 @@ if ($errors): ?>
     <h1>نوبت‌ها</h1>
     <p><?= e(fa_digits($totalRows)) ?> نوبت با فیلتر فعلی</p>
   </div>
-  <a class="abtn primary" href="#new">ثبت نوبت دستی</a>
+  <div class="actions"><a class="abtn" href="<?= e($returnQuery . ($queryBase ? '&' : '?') . 'export=csv') ?>">دریافت CSV</a><a class="abtn primary" href="#new">ثبت نوبت دستی</a></div>
 </div>
 
 <div class="card">
