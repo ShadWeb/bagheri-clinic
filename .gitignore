@@ -1,0 +1,18 @@
+# secrets & local state
+config.php
+.env
+storage/*
+!storage/.gitkeep
+*.sqlite
+*.sqlite3
+*.log
+
+# build artifacts / reference source (kept locally, not deployed)
+_build/
+bagheri-clinic.html
+tools/__pycache__/
+*.pyc
+
+# OS/editor
+Thumbs.db
+.DS_Store

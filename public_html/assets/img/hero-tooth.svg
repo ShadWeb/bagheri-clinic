@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 540" width="420" height="540" role="img" aria-label="تصویر نمادین دندان">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5aabac"/><stop offset="1" stop-color="#2f6e70"/>
+    </linearGradient>
+    <linearGradient id="tooth" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e8f4f4"/>
+    </linearGradient>
+    <filter id="soft" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="16" stdDeviation="18" flood-color="#1f4f51" flood-opacity=".28"/>
+    </filter>
+  </defs>
+  <rect width="420" height="540" fill="url(#bg)"/>
+  <circle cx="350" cy="80" r="150" fill="#ffffff" opacity=".07"/>
+  <circle cx="40" cy="470" r="130" fill="#ffffff" opacity=".06"/>
+  <g filter="url(#soft)">
+    <path fill="url(#tooth)" d="M210 118c-28 0-42 12-70 12-38 0-64 30-64 72 0 44 24 72 44 72 16 0 22 14 27 46 4 26 10 44 27 44 15 0 20-20 24-52 4-30 8-46 12-46s8 16 12 46c4 32 9 52 24 52 17 0 23-18 27-44 5-32 11-46 27-46 20 0 44-28 44-72 0-42-26-72-64-72-28 0-42-12-70-12z"/>
+  </g>
+  <path d="M150 196c14-18 38-26 60-26 23 0 47 8 61 26" fill="none" stroke="#bfe3e3" stroke-width="8" stroke-linecap="round"/>
+  <g fill="#ffffff" opacity=".85">
+    <circle cx="92" cy="120" r="5"/><circle cx="330" cy="150" r="7"/><circle cx="352" cy="300" r="4"/><circle cx="70" cy="330" r="6"/>
+  </g>
+  <path d="M96 444c36 26 80 38 114 38s78-12 114-38" fill="none" stroke="#bfe3e3" stroke-width="10" stroke-linecap="round" opacity=".65"/>
+</svg>

@@ -1,0 +1,60 @@
+{
+  "name_fa": "کلینیک دندانپزشکی دکتر رضا باقری",
+  "doctor_fa": "دکتر رضا باقری",
+  "specialty_fa": "دندانپزشکی تخصصی و زیبایی",
+  "council_code": "58843",
+  "council_code_verified": false,
+  "show_council_code": false,
+  "city_fa": "تهران",
+  "address_fa": "تهران، خیابان ستارخان — نشانی دقیق در انتظار تأیید",
+  "address_pending": true,
+  "phone1_fa": "۰۲۱-XXXXXXXX",
+  "phone1": "",
+  "phone2_fa": "",
+  "phone2": "",
+  "whatsapp": "",
+  "instagram": "",
+  "hours_text_fa": "شنبه تا چهارشنبه ۱۲ تا ۲۰ — در انتظار تأیید",
+  "hours_pending": true,
+  "lat": null,
+  "lng": null,
+  "map_query": "مطب دندانپزشکی دکتر رضا باقری تهران ستارخان",
+  "weekly_hours": {
+    "6": [["12:00", "20:00"]],
+    "0": [["12:00", "20:00"]],
+    "1": [["12:00", "20:00"]],
+    "2": [["12:00", "20:00"]],
+    "3": [["12:00", "20:00"]],
+    "4": [],
+    "5": []
+  },
+  "slot_minutes": 30,
+  "break_start": "13:30",
+  "break_end": "14:30",
+  "max_days_ahead": 30,
+  "services": [
+    {"title": "ایمپلنت دندان", "duration_min": 60},
+    {"title": "جراحی دندان عقل", "duration_min": 60},
+    {"title": "ارتودنسی", "duration_min": 45},
+    {"title": "پروتز", "duration_min": 60},
+    {"title": "انواع پیوند استخوان", "duration_min": 60},
+    {"title": "طرح لبخند", "duration_min": 60},
+    {"title": "درمان ریشه و ترمیم", "duration_min": 45},
+    {"title": "جرم‌گیری", "duration_min": 30},
+    {"title": "بلیچینگ", "duration_min": 60}
+  ],
+  "seo": {
+    "title": "کلینیک دندانپزشکی دکتر رضا باقری | رزرو نوبت آنلاین",
+    "description": "کلینیک دندانپزشکی دکتر رضا باقری در تهران؛ ایمپلنت، طرح لبخند، ارتودنسی، جراحی دندان عقل و پروتز. نوبت خود را آنلاین رزرو کنید.",
+    "domain": "https://bagheri-clinic.ir"
+  },
+  "_pending_candidates": {
+    "note": "The following was found online but could NOT be tied to medical council code 58843. Do not publish until the owner confirms.",
+    "google_maps_name": "مطب دندانپزشکی دکتر رضا باقری",
+    "address": "Tehran, District 2, Sattar Khan St (P8CV+P2M)",
+    "lat": 35.7218454,
+    "lng": 51.3426007,
+    "hours": "Sat-Wed 12:00-20:00, Thu-Fri closed",
+    "source": "Google Maps place listing (retrieved 2026-12-09)"
+  }
+}
