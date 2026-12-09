@@ -151,9 +151,9 @@ if ($instagram !== '') {
     </nav>
     <div class="nav-cta">
       <?php if ($hasPhone): ?>
-        <a class="tel" href="tel:<?= e($phoneRaw) ?>"><svg class="i"><use href="#i-phone"/></svg><span><?= e($phoneDisplay) ?></span></a>
+        <a class="tel" href="tel:<?= e($phoneRaw) ?>"><svg class="i"><use href="#i-phone"/></svg><span dir="ltr"><?= e($phoneDisplay) ?></span></a>
       <?php else: ?>
-        <span class="tel" title="شماره در انتظار تأیید"><svg class="i"><use href="#i-phone"/></svg><span><?= e($phoneDisplay) ?></span></span>
+        <span class="tel" title="شماره در انتظار تأیید"><svg class="i"><use href="#i-phone"/></svg><span dir="ltr"><?= e($phoneDisplay) ?></span></span>
       <?php endif; ?>
       <a href="#booking" class="btn" style="padding:11px 24px">رزرو نوبت</a>
       <button class="menu-btn" id="mb" aria-label="منو" aria-expanded="false"><svg class="i"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
@@ -191,7 +191,7 @@ if ($instagram !== '') {
   <div class="container">
     <div class="book-box rv">
       <div class="book-intro">
-        <h3>رزرو نوبت آنلاین</h3>
+        <h2>رزرو نوبت آنلاین</h2>
         <p>خدمت و تاریخ را انتخاب کنید؛ ساعت‌های آزاد را می‌بینید و در چند ثانیه نوبت می‌گیرید.</p>
         <ul class="book-points">
           <li><svg class="i"><use href="#i-check"/></svg> بدون تماس تلفنی</li>
@@ -201,10 +201,10 @@ if ($instagram !== '') {
       </div>
       <form class="book-form real-booking" id="bf" novalidate data-max-days="<?= $maxDays ?>" data-today="<?= date('Y-m-d') ?>">
         <div class="bk-grid">
-          <label class="field"><svg class="i"><use href="#i-user"/></svg><input name="name" id="bk-name" required placeholder="نام و نام خانوادگی" autocomplete="name" maxlength="80"></label>
-          <label class="field"><svg class="i"><use href="#i-phone"/></svg><input name="phone" id="bk-phone" required type="tel" inputmode="numeric" placeholder="شماره موبایل (۰۹...)" autocomplete="tel" maxlength="14"></label>
+          <label class="field"><svg class="i"><use href="#i-user"/></svg><input name="name" id="bk-name" required placeholder="نام و نام خانوادگی" aria-label="نام و نام خانوادگی" autocomplete="name" maxlength="80"></label>
+          <label class="field"><svg class="i"><use href="#i-phone"/></svg><input name="phone" id="bk-phone" required type="tel" inputmode="numeric" placeholder="شماره موبایل (۰۹...)" aria-label="شماره موبایل" autocomplete="tel" maxlength="14"></label>
           <label class="field"><svg class="i"><use href="#i-tooth"/></svg>
-            <select name="service_id" id="bk-service" required>
+            <select name="service_id" id="bk-service" required aria-label="نوع خدمت">
               <option value="">نوع خدمت</option>
               <?php foreach ($services as $service): ?>
                 <option value="<?= (int) $service['id'] ?>"><?= e($service['title']) ?></option>
@@ -213,12 +213,12 @@ if ($instagram !== '') {
           </label>
           <div class="field date-field">
             <svg class="i"><use href="#i-cal"/></svg>
-            <input id="bk-date" required readonly placeholder="تاریخ نوبت (شمسی)" inputmode="none" autocomplete="off" aria-haspopup="dialog" aria-expanded="false">
+            <input id="bk-date" required readonly role="combobox" placeholder="تاریخ نوبت (شمسی)" aria-label="تاریخ نوبت (شمسی)" aria-controls="bk-cal" inputmode="none" autocomplete="off" aria-haspopup="dialog" aria-expanded="false">
             <input type="hidden" name="date" id="bk-date-g">
           </div>
         </div>
 
-        <div class="cal" id="bk-cal" hidden aria-label="تقویم انتخاب تاریخ"></div>
+        <div class="cal" id="bk-cal" hidden role="group" aria-label="تقویم انتخاب تاریخ"></div>
 
         <div class="slots-wrap">
           <div class="slots-head"><b>ساعت نوبت</b><span id="bk-slots-hint">اول تاریخ را انتخاب کنید.</span></div>
@@ -226,7 +226,7 @@ if ($instagram !== '') {
           <input type="hidden" name="time" id="bk-time">
         </div>
 
-        <label class="note-field"><textarea name="note" id="bk-note" maxlength="500" rows="2" placeholder="توضیح اختیاری (مثلاً درد یا سابقه درمان)"></textarea></label>
+        <label class="note-field"><span class="sr-only">توضیح اختیاری</span><textarea name="note" id="bk-note" maxlength="500" rows="2" placeholder="توضیح اختیاری (مثلاً درد یا سابقه درمان)" aria-label="توضیح اختیاری"></textarea></label>
         <div class="hp" aria-hidden="true"><label>وب‌سایت<input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
         <input type="hidden" name="csrf" id="bk-csrf" value="<?= e(csrf_token()) ?>">
         <button class="btn bk-submit" type="submit" id="bk-submit">ثبت نوبت</button>
@@ -234,7 +234,7 @@ if ($instagram !== '') {
       </form>
       <div class="bk-success" id="bk-success" hidden aria-live="polite">
         <div class="ok-ic"><svg class="i"><use href="#i-check"/></svg></div>
-        <h3>درخواست نوبت ثبت شد</h3>
+        <h2>درخواست نوبت ثبت شد</h2>
         <p>کلینیک برای تأیید نهایی با شما تماس می‌گیرد.</p>
         <dl id="bk-summary"></dl>
         <button class="btn ghost" type="button" id="bk-again">رزرو نوبت دیگر</button>
@@ -368,7 +368,7 @@ if ($instagram !== '') {
       <h2>هر چه <em>می‌خواهید بدانید</em> را اینجا بخوانید</h2>
       <p>پاسخ سؤال‌های پرتکرار بیماران درباره ایمپلنت و درمان‌ها. اگر سؤال دیگری دارید، با ما تماس بگیرید.</p>
       <div class="call"><span class="ic"><svg class="i"><use href="#i-phone"/></svg></span><div><b style="color:var(--ink)">سوالی دارید؟ تماس بگیرید</b><br>
-        <?php if ($hasPhone): ?><a href="tel:<?= e($phoneRaw) ?>"><?= e($phoneDisplay) ?></a><?php else: ?><span><?= e($phoneDisplay) ?></span><?php endif; ?>
+        <?php if ($hasPhone): ?><a href="tel:<?= e($phoneRaw) ?>" dir="ltr"><?= e($phoneDisplay) ?></a><?php else: ?><span dir="ltr"><?= e($phoneDisplay) ?></span><?php endif; ?>
       </div></div>
     </div>
     <div class="faq-list rv d1">
@@ -432,16 +432,16 @@ if ($instagram !== '') {
       </div>
       <?php endif; ?>
     </div>
-    <div><h4>دسترسی سریع</h4><ul><li><a href="#about">درباره ما</a></li><li><a href="#services">خدمات</a></li><li><a href="#gallery">نمونه کارها</a></li><li><a href="#faq">سؤالات متداول</a></li><li><a href="#location">موقعیت کلینیک</a></li></ul></div>
-    <div><h4>خدمات</h4><ul>
+    <div><h2>دسترسی سریع</h2><ul><li><a href="#about">درباره ما</a></li><li><a href="#services">خدمات</a></li><li><a href="#gallery">نمونه کارها</a></li><li><a href="#faq">سؤالات متداول</a></li><li><a href="#location">موقعیت کلینیک</a></li></ul></div>
+    <div><h2>خدمات</h2><ul>
       <?php foreach (array_slice($services, 0, 4) as $service): ?>
         <li><a href="#booking" data-pick-service="<?= (int) $service['id'] ?>"><?= e($service['title']) ?></a></li>
       <?php endforeach; ?>
     </ul></div>
-    <div><h4>راه‌های ارتباطی</h4><ul>
+    <div><h2>راه‌های ارتباطی</h2><ul>
       <li class="row"><svg class="i"><use href="#i-pin"/></svg><span><?= e($address) ?></span></li>
       <li class="row"><svg class="i"><use href="#i-phone"/></svg><span>
-        <?php if ($hasPhone): ?><a href="tel:<?= e($phoneRaw) ?>"><?= e($phoneDisplay) ?></a><?php else: ?><?= e($phoneDisplay) ?><?php endif; ?>
+        <?php if ($hasPhone): ?><a href="tel:<?= e($phoneRaw) ?>" dir="ltr"><?= e($phoneDisplay) ?></a><?php else: ?><span dir="ltr"><?= e($phoneDisplay) ?></span><?php endif; ?>
       </span></li>
       <li class="row"><svg class="i"><use href="#i-clock"/></svg><span><?= e($hours) ?></span></li>
     </ul></div>
