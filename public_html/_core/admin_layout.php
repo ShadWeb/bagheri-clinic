@@ -10,6 +10,7 @@ function admin_nav_items(): array
         'appointments.php' => 'نوبت‌ها',
         'services.php'     => 'خدمات',
         'settings.php'     => 'تنظیمات',
+        'ai.php'           => 'دستیار',
         'password.php'     => 'رمز عبور',
     ];
 }

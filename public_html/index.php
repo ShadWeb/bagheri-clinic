@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require __DIR__ . '/_core/bootstrap.php';
+require_once APP_ROOT . '/lib/ai.php';
 
 $name        = (string) setting('name_fa', 'کلینیک دندانپزشکی دکتر رضا باقری');
 $doctor      = (string) setting('doctor_name', 'دکتر رضا باقری');
@@ -471,6 +472,9 @@ if ($instagram !== '') {
 <div class="lb" id="lb" role="dialog" aria-modal="true" aria-label="نمایش تصویر" tabindex="-1"><button type="button" class="lb-close" aria-label="بستن تصویر">×</button><img alt="نمایش تصویر"></div>
 <div class="toast" id="ts" role="status" aria-live="polite">درخواست شما ثبت شد؛ به‌زودی با شما تماس می‌گیریم.</div>
 
+<?php if (ai_available()): ?>
+<button class="chat-launch" id="chat-launch" type="button" aria-haspopup="dialog" aria-label="گفت‌وگو با دستیار کلینیک" data-csrf="<?= e(csrf_token()) ?>" data-store-text="<?= setting_bool('ai_store_chat_text') ? '1' : '0' ?>"><svg class="i" aria-hidden="true"><use href="#i-chat"/></svg><span>دستیار کلینیک</span></button>
+<?php endif; ?>
 
 <script src="assets/js/main.js" defer></script>
 <script src="assets/js/jalali.js" defer></script>

@@ -10,6 +10,10 @@ $adminPass = $env:E2E_ADMIN_PASS
 if (-not $adminPass) { throw 'Set E2E_ADMIN_PASS to the local admin password before running this script.' }
 $ok = 0
 $fail = 0
+$testDates = (& php (Join-Path $PSScriptRoot 'test_dates.php')) | ConvertFrom-Json
+$bookDate = $testDates.booking
+$manualDate = $testDates.manual
+$closedDate = $testDates.closed
 
 function Check($name, $condition, $detail = '') {
     if ($condition) { $script:ok++; Write-Output "PASS  $name" }
@@ -38,26 +42,26 @@ Check 'services ok' ($services.ok -eq $true)
 Check 'services count' ($services.services.Count -ge 6) $services.services.Count
 $serviceId = $services.services[0].id
 
-# 3. Slots API (Saturday 2026-12-12)
-$slots = Invoke-RestMethod -Uri "$base/api/slots.php?date=2026-12-12" -WebSession $web
+# 3. Slots API (next open day, independent of the date tests are run)
+$slots = Invoke-RestMethod -Uri "$base/api/slots.php?date=$bookDate" -WebSession $web
 Check 'slots ok' ($slots.ok -eq $true)
 Check 'slots non-empty' ($slots.slots.Count -gt 0) ($slots.slots -join ',')
 Check 'slots has Jalali weekday' ($slots.weekday_fa -match '[\u0600-\u06FF]') $slots.weekday_fa
 $slot = $slots.slots[0]
 
 # Service duration must be applied by the same slot API used at booking time.
-$longSlots = Invoke-RestMethod -Uri "$base/api/slots.php?date=2026-12-12&service_id=$serviceId" -WebSession $web
+$longSlots = Invoke-RestMethod -Uri "$base/api/slots.php?date=$bookDate&service_id=$serviceId" -WebSession $web
 Check 'service duration slots ok' ($longSlots.ok -eq $true)
 Check 'service duration does not add slots' ($longSlots.slots.Count -le $slots.slots.Count) "$($longSlots.slots.Count) > $($slots.slots.Count)"
 
-# Closed day: Thursday 2026-12-10
-$closed = Invoke-RestMethod -Uri "$base/api/slots.php?date=2026-12-10" -WebSession $web
+# Next closed day from the deterministic clinic schedule.
+$closed = Invoke-RestMethod -Uri "$base/api/slots.php?date=$closedDate" -WebSession $web
 Check 'thursday closed' ($closed.slots.Count -eq 0) ($closed.slots -join ',')
 
 # 4. Booking (JSON)
 $payload = @{
     name = 'تست خودکار'; phone = '09120000000'; service_id = $serviceId
-    date = '2026-12-12'; time = $slot; note = 'رزرو تست'; csrf = $csrf; website = ''
+    date = $bookDate; time = $slot; note = 'رزرو تست'; csrf = $csrf; website = ''
 } | ConvertTo-Json -Compress
 $book = Invoke-RestMethod -Uri "$base/api/book.php" -Method POST -WebSession $web -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($payload))
 Check 'book ok' ($book.ok -eq $true) ($book | ConvertTo-Json -Compress)
@@ -85,7 +89,7 @@ $hp = Invoke-RestMethod -Uri "$base/api/book.php" -Method POST -WebSession $web 
 Check 'honeypot accepted silently' ($hp.ok -eq $true -and $null -eq $hp.appointment)
 
 # 7. Slots now exclude the booked time
-$slots2 = Invoke-RestMethod -Uri "$base/api/slots.php?date=2026-12-12" -WebSession $web
+$slots2 = Invoke-RestMethod -Uri "$base/api/slots.php?date=$bookDate" -WebSession $web
 Check 'booked slot removed' (-not ($slots2.slots -contains $slot)) $slot
 
 # 8. Admin login
@@ -115,13 +119,13 @@ $apptCsrf = [regex]::Match($appts.Content, 'name="csrf" value="([^"]+)"').Groups
 $confirm = Invoke-WebRequest -Uri "$base/admin/appointments.php" -Method POST -WebSession $admin -Body @{ csrf = $apptCsrf; action = 'status'; id = $appointmentId; status = 'confirmed'; return = 'appointments.php?status=pending' } -UseBasicParsing
 Check 'confirm action applied' ($confirm.Content -match 'تأییدشده')
 
-$pendingNow = Invoke-RestMethod -Uri "$base/api/slots.php?date=2026-12-12"
+$pendingNow = Invoke-RestMethod -Uri "$base/api/slots.php?date=$bookDate"
 Check 'confirmed still blocks slot' (-not ($pendingNow.slots -contains $slot))
 
 $cancel = Invoke-WebRequest -Uri "$base/admin/appointments.php" -Method POST -WebSession $admin -Body @{ csrf = $apptCsrf; action = 'status'; id = $appointmentId; status = 'cancelled'; return = 'appointments.php' } -UseBasicParsing
 Check 'cancel action applied' ($cancel.Content -match 'لغوشده')
 
-$afterCancel = Invoke-RestMethod -Uri "$base/api/slots.php?date=2026-12-12"
+$afterCancel = Invoke-RestMethod -Uri "$base/api/slots.php?date=$bookDate"
 Check 'cancelled frees slot' ($afterCancel.slots -contains $slot) ($afterCancel.slots -join ',')
 
 # 10. Admin pages render
@@ -133,7 +137,7 @@ foreach ($page in @('services.php', 'settings.php', 'password.php')) {
 # 11. CSRF rejection on booking
 $badCsrf = 0
 try {
-    Invoke-RestMethod -Uri "$base/api/book.php" -Method POST -WebSession $web -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes((@{ name = 'x'; phone = '09120000001'; service_id = $serviceId; date = '2026-12-12'; time = '19:30'; csrf = 'bad'; website = '' } | ConvertTo-Json -Compress))) | Out-Null
+    Invoke-RestMethod -Uri "$base/api/book.php" -Method POST -WebSession $web -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes((@{ name = 'x'; phone = '09120000001'; service_id = $serviceId; date = $bookDate; time = '19:30'; csrf = 'bad'; website = '' } | ConvertTo-Json -Compress))) | Out-Null
     $badCsrf = 200
 } catch { $badCsrf = [int]$_.Exception.Response.StatusCode }
 Check 'bad csrf rejected 419' ($badCsrf -eq 419) $badCsrf
@@ -199,9 +203,9 @@ if ($temp) {
 # 16. Manual admin create + duplicate guard
 $manPage = Invoke-WebRequest -Uri "$base/admin/appointments.php" -WebSession $admin -UseBasicParsing
 $manCsrf = [regex]::Match($manPage.Content, 'name="csrf" value="([^"]+)"').Groups[1].Value
-$man = Invoke-WebRequest -Uri "$base/admin/appointments.php" -Method POST -WebSession $admin -Body @{ csrf = $manCsrf; action = 'create'; name = 'تست خودکار'; phone = '09120000009'; service_id = "$serviceId"; date = '2026-12-13'; time = '12:00'; status = 'confirmed'; note = 'دستی' } -UseBasicParsing
+$man = Invoke-WebRequest -Uri "$base/admin/appointments.php" -Method POST -WebSession $admin -Body @{ csrf = $manCsrf; action = 'create'; name = 'تست خودکار'; phone = '09120000009'; service_id = "$serviceId"; date = $manualDate; time = '12:00'; status = 'confirmed'; note = 'دستی' } -UseBasicParsing
 Check 'manual create' ($man.Content -match 'نوبت دستی برای')
-$manDup = Invoke-WebRequest -Uri "$base/admin/appointments.php" -Method POST -WebSession $admin -Body @{ csrf = $manCsrf; action = 'create'; name = 'تست خودکار'; phone = '09120000009'; service_id = "$serviceId"; date = '2026-12-13'; time = '12:00'; status = 'confirmed'; note = '' } -UseBasicParsing
+$manDup = Invoke-WebRequest -Uri "$base/admin/appointments.php" -Method POST -WebSession $admin -Body @{ csrf = $manCsrf; action = 'create'; name = 'تست خودکار'; phone = '09120000009'; service_id = "$serviceId"; date = $manualDate; time = '12:00'; status = 'confirmed'; note = '' } -UseBasicParsing
 Check 'manual duplicate blocked' ($manDup.Content -match 'این ساعت همین الان رزرو شد')
 
 # 17. Admin backfill for a past date

@@ -20,4 +20,15 @@ return [
     'app_secret'  => 'GENERATE_A_LONG_RANDOM_SECRET',
     'log_path'    => __DIR__ . '/storage/logs/app.log',
     'rate_limit'  => ['max' => 5, 'window' => 3600],
+    // All AI credentials stay here, outside public_html. No real secrets in git.
+    'ai_enabled' => false,
+    'ai_base_url' => 'https://YOUR_GATEWAY/v1',
+    'ai_api_key' => 'YOUR_API_KEY_OR_PROXY_CLIENT_TOKEN',
+    'ai_model' => 'YOUR_MODEL_NAME',
+    'ai_timeout' => 22,
+    'ai_max_tokens' => 500,
+    'ai_daily_limit' => 100,
+    'ai_session_limit' => 15, // messages/minute/session
+    'ai_ip_limit' => 30, // requests/hour/IP
+    'ai_proxy_secret' => '', // X-Clinic-Proxy-Secret, only for your own proxy
 ];

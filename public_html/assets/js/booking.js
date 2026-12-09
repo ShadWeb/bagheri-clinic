@@ -172,12 +172,12 @@
       slotsHint.textContent = toFa(data.slots.length) + ' ساعت آزاد';
       slotsHint.style.color = '';
       slotsBox.innerHTML = '';
-      data.slots.forEach((time) => {
+      data.slots.forEach((time, index) => {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'slot';
         btn.dataset.time = time;
-        btn.textContent = toFa(time);
+        btn.textContent = data.slots_fa && data.slots_fa[index] ? data.slots_fa[index] : toFa(time);
         btn.setAttribute('aria-pressed', 'false');
         btn.addEventListener('click', () => {
           state.time = time;

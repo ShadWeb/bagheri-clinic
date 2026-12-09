@@ -222,3 +222,39 @@ powershell -ExecutionPolicy Bypass -File tools\e2e.ps1
 
 Phase C verification: 60 API/admin/Jalali checks pass. Chrome layouts at 360, 390, 430 and 1280 pixels have no page overflow or JavaScript errors. Lighthouse Accessibility / Best Practices / SEO are 100 / 100 / 100. Booking confirmation supports `.ics` download; admin exports filtered CSV with UTF-8 BOM, Jalali dates and spreadsheet formula escaping.
 
+## ۱۳. فعال‌سازی دستیار و استقرار سریع
+
+برای استقرار، فایل ZIP تولیدشده توسط `tools/package.ps1` را **یک سطح بالاتر از public_html** استخراج کنید. بسته شامل فایل راز یا دادهٔ محلی نیست. `config.sample.php` را به `config.php` کپی کنید، MySQL، `base_url` و یک `app_secret` تصادفی را تنظیم کنید. `storage/` باید قابل نوشتن باشد. PHP 8.1+، `pdo_mysql`، `mbstring`، `openssl` و برای دستیار `curl` لازم‌اند. سایت build step یا Composer ندارد.
+
+۱. SSL و PHP را فعال کنید؛ `/install.php` را باز و مدیر را بسازید، سپس همان فایل را حذف کنید.
+۲. دامنه را در config، robots.txt و sitemap.xml جایگزین کنید. در پنل، تلفن، نشانی، ساعت کاری و موارد `content/TODO-CONFIRM.md` را تأیید کنید.
+۳. یک رزرو آزمایشی بسازید، در پنل ببینید، لغو کنید و آزادشدن ساعت را بررسی کنید. دانلود CSV و تقویم را هم بررسی کنید.
+۴. مسیر `/_core/` باید 403 و فایل‌های خصوصی فقط بیرون از وب‌روت باشند. اگر هاست با `Options -Indexes` خطای 500 می‌دهد، فقط آن دستور را با راهنمای پشتیبانی غیرفعال و جلوگیری از directory listing را در پنل هاست فعال کنید. روی Apache و LiteSpeed نیاز به AllowOverride مناسب دارید.
+
+اتصال مستقیم: در **فقط `../config.php`**، `ai_enabled = true`، `ai_base_url` (مثلاً `https://gateway.example/v1`)، `ai_api_key` و `ai_model` را پر کنید. مسیر `/chat/completions` خودکار اضافه می‌شود. هیچ فروشنده‌ای در کد ثابت نیست. در پنل «دستیار»، «آزمایش اتصال» را بزنید. کلید هرگز از پنل قابل خواندن/ویرایش نیست. اگر فعال یا پیکربندی نشده باشد، دکمه چت مخفی است و رزرو عادی کار می‌کند.
+
+اتصال از طریق Cloudflare Worker:
+
+1. در Cloudflare یک Worker بسازید و کد `tools/cloudflare-worker-proxy.js` را قرار دهید.
+2. متغیر `UPSTREAM_BASE_URL` را روی نشانی upstream شامل `/v1` بگذارید. `UPSTREAM_API_KEY` و `CLINIC_SHARED_SECRET` را به‌صورت **Secret** ثبت کنید. Worker را Deploy کنید.
+3. در `../config.php` مقدار `ai_base_url` را `https://YOUR-WORKER.workers.dev/v1` بگذارید؛ `ai_api_key` یک توکن دلخواه سمت PHP است، `ai_proxy_secret` همان `CLINIC_SHARED_SECRET` و `ai_model` نام مدل upstream است. کلید واقعی upstream فقط در Secret Worker می‌ماند. همین تنظیمات برای LiteLLM یا VPS نیز با قرارداد OpenAI-compatible کار می‌کند.
+4. آزمایش اتصال پنل را اجرا کنید. مرورگر فقط به PHP سایت متصل است؛ CORS یا کلید مرورگری لازم نیست.
+
+محدودیت هزینه و حریم خصوصی:
+
+- `ai_timeout`: پیش‌فرض ۲۲ ثانیه؛ مجموع درخواست‌ها حدود ۲۳ ثانیه و timeout مرورگر ۲۵ ثانیه. `max_execution_time` هاست را حداقل ۳۰ ثانیه نگه دارید.
+- `ai_max_tokens`: پیش‌فرض ۵۰۰؛ پاسخ کوتاه و بدون streaming. `ai_daily_limit`: سقف کل درخواست upstream در روز تهران، شامل اصلاح JSON و بررسی ساعت. پنل فقط می‌تواند این سقف فایل را کاهش دهد.
+- `ai_session_limit`: پیش‌فرض ۱۵ درخواست در دقیقه؛ `ai_ip_limit`: پیش‌فرض ۳۰ درخواست در ساعت. فایل‌های کنترل نرخ در storage خارج وب‌روت‌اند؛ با خطای نوشتن، دستیار درخواست پرهزینه نمی‌فرستد.
+- تاریخچه فقط در نشست و حداکثر ۱۲ پیام نگهداری می‌شود. گزارش پیش‌فرض فقط timestamp، IP به‌صورت HMAC، تعداد توکن و نتیجه را دارد. متن فقط با گزینهٔ پنل و برای `ai_retention_days` (پیش‌فرض ۳۰ روز) ذخیره می‌شود؛ پاک‌سازی در درخواست بعدی اجرا می‌شود. خاموش‌کردن ذخیره متن، متن‌های قبلی را حذف می‌کند. سیاست نگهداری خود ارائه‌دهنده را جداگانه بررسی کنید.
+- مدل فقط ساعت آزاد را می‌گیرد؛ اطلاعات سایر نوبت‌ها یا مدیر/کانفیگ به آن ارسال نمی‌شود. کارت پیشنهاد ۱۰ دقیقه اعتبار دارد؛ ثبت فقط با POST تأیید کارت و تراکنش مشترک رزرو انجام می‌شود. منبع رزرو `chat` در پنل مشخص است.
+
+تست کامل ایزوله (بدون کلید واقعی، بدون تغییر DB یا رمز مدیر محلی):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File tools/run-tests.ps1 -Chat
+# تست مرورگر اختیاری با Playwright نصب‌شده بیرون از پروژه:
+$env:PLAYWRIGHT_MODULE = 'PATH/TO/playwright'
+powershell -ExecutionPolicy Bypass -File tools/run-tests.ps1 -Chat -Browser
+```
+
+MySQL واقعی و تنظیمات Apache/LiteSpeed باید یک‌بار روی هاست مقصد بررسی شوند؛ تست محلی از SQLite و Chrome استفاده می‌کند. هیچ پیامک، پرداخت یا چندپزشکی در این نسخه اضافه نشده است.

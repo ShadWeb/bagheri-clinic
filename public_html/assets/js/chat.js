@@ -1,0 +1,85 @@
+(() => {
+  'use strict';
+  const launch = document.querySelector('#chat-launch');
+  if (!launch || window.BagheriChat) return;
+  const dialog = document.createElement('dialog');
+  dialog.className = 'clinic-chat'; dialog.setAttribute('aria-labelledby', 'chat-title');
+  dialog.innerHTML = '<div class="chat-head"><div><h2 id="chat-title">دستیار کلینیک</h2><small>پرسش و رزرو نوبت</small></div><button class="chat-close" type="button" aria-label="بستن گفت‌وگو">×</button></div><div class="chat-messages" role="log" aria-live="polite" aria-relevant="additions" aria-label="پیام‌های گفت‌وگو"></div><div class="chat-typing" role="status" hidden>دستیار در حال پاسخ‌گویی است…</div><div class="chat-chips"></div><div class="chat-compose"><form><label class="sr-only" for="chat-input">پیام شما</label><textarea id="chat-input" maxlength="1000" rows="1" placeholder="پیام خود را بنویسید…" required></textarea><button type="submit">ارسال</button></form><p class="chat-privacy"></p></div>';
+  document.body.append(dialog);
+  const messages = dialog.querySelector('.chat-messages');
+  const typing = dialog.querySelector('.chat-typing');
+  const form = dialog.querySelector('form');
+  const input = dialog.querySelector('textarea');
+  const submit = form.querySelector('button');
+  let busy = false;
+  let activeCard = null;
+  dialog.querySelector('.chat-privacy').textContent = launch.dataset.storeText === '1'
+    ? 'پیام به سرویس دستیار ارسال و برای مدت محدود ذخیره می‌شود. اطلاعات حساس درمانی ننویسید. رزرو فقط با تأیید شما ثبت می‌شود.'
+    : 'پیام برای پاسخ‌گویی به سرویس دستیار ارسال و موقتاً در نشست نگهداری می‌شود؛ متن در گزارش سایت ذخیره نمی‌شود. اطلاعات حساس درمانی ننویسید. رزرو فقط با تأیید شما ثبت می‌شود.';
+  const scroll = () => { messages.scrollTop = messages.scrollHeight; };
+  function message(text, type = '') {
+    const el = document.createElement('div'); el.className = 'chat-message ' + type; el.textContent = text; messages.append(el); scroll(); return el;
+  }
+  function setBusy(value) { busy = value; typing.hidden = !value; submit.disabled = value; input.disabled = value; messages.setAttribute('aria-busy', String(value)); }
+  async function request(payload) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 25000);
+    try {
+      const res = await fetch('api/chat.php', { method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json',Accept:'application/json'}, signal:controller.signal, body:JSON.stringify({ csrf:launch.dataset.csrf, website:'', ...payload }) });
+      const data = await res.json();
+      if (!res.ok || !data.ok) throw Error(data.error || 'پاسخ دریافت نشد. کمی بعد دوباره تلاش کنید.');
+      return data;
+    } catch (error) {
+      if (error.name === 'AbortError') throw Error('پاسخ کمی طول کشید. دوباره تلاش کنید یا از فرم رزرو استفاده کنید.');
+      throw error;
+    } finally { clearTimeout(timer); }
+  }
+  function details(container, rows) {
+    const dl = document.createElement('dl');
+    rows.forEach(([label,value]) => { const dt=document.createElement('dt');const dd=document.createElement('dd');dt.textContent=label;dd.textContent=value || '';dl.append(dt,dd); });
+    container.append(dl);
+  }
+  function proposal(card) {
+    if (activeCard) activeCard.remove();
+    const el=document.createElement('div'); el.className='chat-card'; activeCard=el;
+    const title=document.createElement('h3');title.textContent='بررسی و تأیید نوبت';el.append(title);
+    details(el,[['نام',card.name],['موبایل',card.phone_fa],['خدمت',card.service],['تاریخ',card.date_fa],['ساعت',card.time_fa]]);
+    const actions=document.createElement('div');actions.className='chat-card-actions';
+    const confirm=document.createElement('button');confirm.type='button';confirm.textContent='تأیید و ثبت نوبت';
+    const edit=document.createElement('button');edit.type='button';edit.className='chat-edit';edit.textContent='ویرایش';actions.append(confirm,edit);el.append(actions);messages.append(el);
+    confirm.onclick=async()=>{
+      if(busy)return;setBusy(true);confirm.disabled=edit.disabled=true;
+      try { const data=await request({operation:'confirm',proposal_token:card.token});el.remove();activeCard=null;render(data); }
+      catch(error){message(error.message,'error');confirm.disabled=edit.disabled=false;}
+      finally{setBusy(false);scroll();}
+    };
+    edit.onclick=async()=>{
+      if(busy)return;setBusy(true);
+      try{const data=await request({operation:'edit'});el.remove();activeCard=null;render(data);input.focus();}
+      catch(error){message(error.message,'error');}finally{setBusy(false);input.focus();}
+    };
+    scroll();
+  }
+  function render(data) {
+    if(data.reply)message(data.reply);
+    if(data.availability){const a=data.availability;if(a.date_fa)message(a.date_fa+'\n'+(a.slots_fa.length?a.slots_fa.join('، '):'ساعت آزادی باقی نمانده است.'));}
+    if(data.proposal)proposal(data.proposal);
+    if(data.appointment){const a=data.appointment;const el=document.createElement('div');el.className='chat-card';details(el,[['پیگیری',window.BagheriJalali.toFa(a.id)],['نام',a.name],['خدمت',a.service],['تاریخ',a.date_fa],['ساعت',a.time_fa],['وضعیت',a.status_fa]]);messages.append(el);scroll();}
+  }
+  async function send(text, retry=false) {
+    if(busy || !text.trim())return;
+    if(activeCard){message('برای تغییر اطلاعات، ابتدا دکمهٔ ویرایش کارت را بزنید.');return;}
+    if(!retry)message(text,'user');input.value='';setBusy(true);
+    try{render(await request({message:text}));}
+    catch(error){const el=message(error.message || 'ارتباط برقرار نشد. دوباره تلاش کنید.','error');const retryButton=document.createElement('button');retryButton.className='chat-retry';retryButton.type='button';retryButton.textContent='تلاش دوباره';retryButton.onclick=()=>{retryButton.remove();send(text,true);};el.append(document.createElement('br'),retryButton);}
+    finally{setBusy(false);scroll();}
+  }
+  form.onsubmit=(event)=>{event.preventDefault();send(input.value);};
+  input.onkeydown=(event)=>{if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();form.requestSubmit();}};
+  ['ساعت کاری','نشانی کلینیک','خدمات','رزرو نوبت'].forEach(text=>{const b=document.createElement('button');b.type='button';b.className='chat-chip';b.textContent=text;b.onclick=()=>send(text);dialog.querySelector('.chat-chips').append(b);});
+  message('سلام، من دستیار کلینیک دکتر باقری هستم. برای پرسش دربارهٔ خدمات یا رزرو نوبت در خدمتم.');
+  dialog.querySelector('.chat-close').onclick=()=>dialog.close();
+  const fit=()=>{if(window.visualViewport)dialog.style.setProperty('--chat-height',window.visualViewport.height+'px');};
+  if(window.visualViewport)window.visualViewport.addEventListener('resize',fit);
+  window.BagheriChat={open(){dialog.showModal();fit();}};
+})();

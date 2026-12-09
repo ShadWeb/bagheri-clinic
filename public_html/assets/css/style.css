@@ -427,5 +427,7 @@ footer li.row .i{color:var(--accent);margin-top:6px}
 .btn,.mb-book,.slot[aria-pressed="true"]{background:var(--accent-d)}
 .btn.ghost,.btn.white{background:#fff}
 .hero .rv{opacity:1;transform:none}
+.chat-launch{position:fixed;bottom:24px;left:18px;z-index:96;display:flex;align-items:center;gap:8px;padding:12px 18px;min-height:48px;border:0;border-radius:24px;background:var(--accent-dd);color:#fff;font:700 14px 'Vazirmatn';box-shadow:0 5px 18px #26323b30;cursor:pointer}
+@media(max-width:620px){.chat-launch{bottom:calc(84px + env(safe-area-inset-bottom));left:12px;padding:10px 14px}}
 .book-box>*{min-width:0}.bk-success dd{overflow-wrap:anywhere}
 @media(max-width:430px){.logo{font-size:15px;gap:8px}.logo small{font-size:10px}.logo-mark{width:36px;height:36px;flex:none}.nav{gap:8px}.book-box{padding:18px}.confirmation-actions .btn{width:100%;justify-content:center}.cal-day{min-width:0}.toast{bottom:90px}.cal-week,.cal-grid{gap:2px}}

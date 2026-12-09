@@ -2,6 +2,18 @@
   'use strict';
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+  const chatLaunch = $('#chat-launch');
+  if (chatLaunch) chatLaunch.addEventListener('click', () => {
+    if (window.BagheriChat) { window.BagheriChat.open(); return; }
+    if (chatLaunch.dataset.loading) return;
+    chatLaunch.dataset.loading = '1';
+    chatLaunch.setAttribute('aria-busy', 'true');
+    const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'assets/css/chat.css'; document.head.append(css);
+    const script = document.createElement('script'); script.src = 'assets/js/chat.js';
+    script.onload = () => { delete chatLaunch.dataset.loading; chatLaunch.removeAttribute('aria-busy'); if (window.BagheriChat) window.BagheriChat.open(); };
+    script.onerror = () => { delete chatLaunch.dataset.loading; chatLaunch.removeAttribute('aria-busy'); chatLaunch.querySelector('span').textContent = 'تلاش دوباره'; };
+    document.head.append(script);
+  });
   const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   // Sticky header

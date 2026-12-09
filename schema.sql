@@ -62,3 +62,15 @@ CREATE TABLE IF NOT EXISTS login_attempts (
   PRIMARY KEY (id),
   KEY idx_ip_time (ip, attempted_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Minimal assistant metadata. Text stays NULL unless explicitly enabled.
+CREATE TABLE IF NOT EXISTS ai_usage (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  ip_hash CHAR(64) NOT NULL,
+  token_usage INT UNSIGNED NOT NULL DEFAULT 0,
+  outcome VARCHAR(32) NOT NULL,
+  message_text TEXT NULL,
+  created_at DATETIME NOT NULL,
+  PRIMARY KEY (id),
+  KEY idx_ai_usage_created (created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

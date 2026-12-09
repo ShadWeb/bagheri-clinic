@@ -118,7 +118,7 @@ function slot_is_available(string $date, string $time, int $duration, bool $isAd
         ? ((int) $now->format('H')) * 60 + (int) $now->format('i')
         : -1;
     $lead = $isAdmin ? 0 : 15;
-    if ($nowMin >= 0 && $startMinute < $nowMin + $lead) {
+    if ($nowMin >= 0 && ($startMinute * 60) < ($nowMin * 60 + (int) $now->format('s') + $lead * 60)) {
         return false;
     }
 
@@ -188,7 +188,7 @@ function slots_for_date(string $date, bool $isAdmin = false, ?int $duration = nu
                 && $m < $breakEnd && $m + $requiredDuration > $breakStart) {
                 continue;
             }
-            if ($nowMin >= 0 && $m < $nowMin + $lead) {
+            if ($nowMin >= 0 && ($m * 60) < ($nowMin * 60 + (int) $now->format('s') + $lead * 60)) {
                 continue;
             }
             $overlaps = false;

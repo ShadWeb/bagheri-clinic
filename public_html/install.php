@@ -180,12 +180,19 @@ if (!$alreadyInstalled && is_post()) {
     }
 
     if (!$errors) {
+        $installGuard = @fopen(dirname($lockFile) . '/install.guard', 'c+');
         try {
+            if (!$installGuard || !flock($installGuard, LOCK_EX)) throw new RuntimeException('Installation storage is not writable.');
+            clearstatcache(true, $lockFile);
+            if (is_file($lockFile)) throw new RuntimeException('Installation already completed.');
+            if (!extension_loaded('mbstring') || !extension_loaded('openssl')) throw new RuntimeException('Required PHP extensions are missing.');
             $pdo = db();
             $driver = db_driver();
             foreach (install_ddl($driver) as $sql) {
                 $pdo->exec($sql);
             }
+            require_once APP_ROOT . '/lib/ai.php';
+            if (!chat_schema_ready()) throw new RuntimeException('Assistant schema unavailable.');
 
             $adminCount = (int) $pdo->query('SELECT COUNT(*) FROM admins')->fetchColumn();
             if ($adminCount > 0) {
@@ -227,7 +234,9 @@ if (!$alreadyInstalled && is_post()) {
             }
         } catch (Throwable $e) {
             app_log('error', 'installation failed', ['error' => $e->getMessage()]);
-            $errors[] = 'نصب ناموفق بود: ' . (!empty($CONFIG['debug']) ? $e->getMessage() : 'خطای پایگاه داده. تنظیمات config.php را بررسی کنید.');
+            $errors[] = 'نصب ناموفق بود. تنظیمات اتصال، افزونه‌های PHP و مجوز نوشتن storage را بررسی کنید.';
+        } finally {
+            if (is_resource($installGuard)) { flock($installGuard, LOCK_UN); fclose($installGuard); }
         }
     }
 }
