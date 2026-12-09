@@ -6,7 +6,8 @@ if (Test-Path $rateDir) { Get-ChildItem $rateDir -File | Remove-Item -Force }
 & php (Join-Path $PSScriptRoot 'reset_test.php') | Out-Null
 $base = if ($env:E2E_BASE_URL) { $env:E2E_BASE_URL } else { 'http://localhost:8000' }
 $adminUser = if ($env:E2E_ADMIN_USER) { $env:E2E_ADMIN_USER } else { 'admin' }
-$adminPass = if ($env:E2E_ADMIN_PASS) { $env:E2E_ADMIN_PASS } else { 'ClinicTest1405!' }
+$adminPass = $env:E2E_ADMIN_PASS
+if (-not $adminPass) { throw 'Set E2E_ADMIN_PASS to the local admin password before running this script.' }
 $ok = 0
 $fail = 0
 
