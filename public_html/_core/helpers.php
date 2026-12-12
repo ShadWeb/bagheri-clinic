@@ -88,43 +88,93 @@ function csrf_field(): string
 
 /**
  * File-based sliding-window rate limiter (works without extra DB tables).
- * Returns false when the bucket is exhausted. Fails open on I/O errors.
+ * A stable lock protects reads and atomic replacement of the bucket file.
+ * Security callers fail closed if state cannot be read or persisted.
  */
-function rate_limit_ok(string $bucket, int $max, int $window, bool $consume = true, bool $failClosed = false): bool
+function rate_limit_ok(string $bucket, int $max, int $window, bool $consume = true, bool $failClosed = true): bool
 {
     global $CONFIG;
     $dir = ($CONFIG['storage_path'] ?? (APP_ROOT . '/storage')) . '/ratelimit';
-    if (!is_dir($dir)) {
-        @mkdir($dir, 0775, true);
-    }
     $file = $dir . '/' . hash('sha256', $bucket) . '.json';
-    $fh = @fopen($file, 'c+');
-    if (!$fh) {
-        app_log('warning', 'rate limiter unavailable', ['bucket' => $bucket]);
-        return !$failClosed;
-    }
-    if (!flock($fh, LOCK_EX)) {
-        fclose($fh);
-        return !$failClosed;
-    }
-    $raw = stream_get_contents($fh);
-    $hits = json_decode((string) $raw, true);
-    if (!is_array($hits)) {
+    $guard = null;
+    $output = null;
+    $temporary = null;
+    try {
+        if ($max < 1 || $window < 1) {
+            throw new RuntimeException('Invalid rate limiter configuration.');
+        }
+        if (!is_dir($dir) && !@mkdir($dir, 0775, true) && !is_dir($dir)) {
+            throw new RuntimeException('Rate limiter directory unavailable.');
+        }
+        // Never lock the data inode: it is replaced after a complete write.
+        $guard = @fopen($file . '.lock', 'c+b');
+        if (!$guard || !@flock($guard, LOCK_EX)) {
+            throw new RuntimeException('Rate limiter lock unavailable.');
+        }
+        clearstatcache(true, $file);
         $hits = [];
+        if (file_exists($file)) {
+            $raw = @file_get_contents($file);
+            if ($raw === false) {
+                throw new RuntimeException('Rate limiter read failed.');
+            }
+            $hits = json_decode($raw, false, 512, JSON_THROW_ON_ERROR);
+            if (!is_array($hits) || !array_is_list($hits)) {
+                throw new RuntimeException('Invalid rate limiter state.');
+            }
+            foreach ($hits as $hit) {
+                if (!is_int($hit) || $hit < 0) {
+                    throw new RuntimeException('Invalid rate limiter timestamp.');
+                }
+            }
+        }
+        $now = time();
+        $hits = array_values(array_filter($hits, static fn(int $t) => $t > $now - $window));
+        if (count($hits) >= $max) {
+            return false;
+        }
+        if ($consume) {
+            $hits[] = $now;
+        }
+        $encoded = json_encode($hits, JSON_THROW_ON_ERROR);
+        $temporary = $file . '.' . bin2hex(random_bytes(8)) . '.tmp';
+        $output = @fopen($temporary, 'x+b');
+        if (!$output) {
+            throw new RuntimeException('Rate limiter write unavailable.');
+        }
+        $offset = 0;
+        while ($offset < strlen($encoded)) {
+            $written = @fwrite($output, substr($encoded, $offset));
+            if ($written === false || $written === 0) {
+                throw new RuntimeException('Rate limiter write failed.');
+            }
+            $offset += $written;
+        }
+        if (!@fflush($output)) {
+            throw new RuntimeException('Rate limiter flush failed.');
+        }
+        $closed = @fclose($output);
+        $output = null;
+        if (!$closed || !@rename($temporary, $file)) {
+            throw new RuntimeException('Rate limiter replacement failed.');
+        }
+        $temporary = null;
+        return true;
+    } catch (Throwable $e) {
+        app_log('warning', 'rate limiter unavailable', ['bucket_hash' => hash('sha256', $bucket), 'type' => get_class($e)]);
+        return !$failClosed;
+    } finally {
+        if (is_resource($output)) {
+            @fclose($output);
+        }
+        if ($temporary !== null) {
+            @unlink($temporary);
+        }
+        if (is_resource($guard)) {
+            @flock($guard, LOCK_UN);
+            @fclose($guard);
+        }
     }
-    $now = time();
-    $hits = array_values(array_filter($hits, static fn($t) => is_int($t) && $t > $now - $window));
-    $ok = count($hits) < $max;
-    if ($ok && $consume) {
-        $hits[] = $now;
-    }
-    ftruncate($fh, 0);
-    rewind($fh);
-    fwrite($fh, json_encode($hits));
-    fflush($fh);
-    flock($fh, LOCK_UN);
-    fclose($fh);
-    return $ok;
 }
 
 function is_post(): bool

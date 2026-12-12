@@ -7,7 +7,7 @@ header('Cache-Control: no-store');
 if (!is_post()) {
     json_out(['ok' => false, 'error' => 'Method Not Allowed'], 405);
 }
-if (!otp_is_enabled()) {
+if (!otp_is_available()) {
     json_out(['ok' => false, 'error' => 'سرویس تأیید کد فعال نیست.'], 503);
 }
 
@@ -30,15 +30,12 @@ if (!preg_match('/^\d{4,10}$/', $code)) {
 }
 
 $bucket = 'otp-verify|' . client_ip() . '|' . $mobile;
-if (!rate_limit_ok($bucket, 5, 600, false, true)) {
+if (!rate_limit_ok($bucket, 5, 600, true, true)) {
     json_out(['ok' => false, 'error' => 'تعداد تلاش‌های اشتباه زیاد است. ۱۰ دقیقه بعد دوباره تلاش کنید.'], 429);
 }
 
 $result = otp_verify_code($mobile, $code);
 if (!$result['ok']) {
-    if ($result['code'] === 422) {
-        rate_limit_ok($bucket, 5, 600, true, true);
-    }
     json_out(['ok' => false, 'error' => $result['error']], $result['code']);
 }
 

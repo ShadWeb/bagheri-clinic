@@ -7,7 +7,7 @@ header('Cache-Control: no-store');
 if (!is_post()) {
     json_out(['ok' => false, 'error' => 'Method Not Allowed'], 405);
 }
-if (!otp_is_enabled()) {
+if (!otp_is_available()) {
     json_out(['ok' => false, 'error' => 'سرویس ارسال کد تأیید فعال نیست.'], 503);
 }
 

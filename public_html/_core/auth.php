@@ -4,7 +4,75 @@ declare(strict_types=1);
 function admin_user(): ?array
 {
     $user = $_SESSION['admin'] ?? null;
-    return is_array($user) ? $user : null;
+    if ($user === null) {
+        return null;
+    }
+
+    global $CONFIG;
+    $now = time();
+    $loginAt = $_SESSION['login_at'] ?? null;
+    $lastActivity = $_SESSION['admin_last_activity'] ?? null;
+    $credential = $_SESSION['admin_credential'] ?? null;
+    $idleTimeout = max(1, (int) ($CONFIG['admin_session_idle_timeout'] ?? 1800));
+    $absoluteTimeout = max(1, (int) ($CONFIG['admin_session_absolute_timeout'] ?? 28800));
+    if (!is_array($user) || !is_int($user['id'] ?? null) || $user['id'] < 1
+        || !is_int($loginAt) || !is_int($lastActivity) || !is_string($credential)
+        || $loginAt > $now || $lastActivity > $now || $lastActivity < $loginAt
+        || $now - $loginAt >= $absoluteTimeout || $now - $lastActivity >= $idleTimeout) {
+        admin_clear_auth();
+        return null;
+    }
+
+    try {
+        $stmt = db()->prepare('SELECT id, username, password_hash FROM admins WHERE id = ?');
+        $stmt->execute([$user['id']]);
+        $admin = $stmt->fetch();
+        if (!$admin || !hash_equals(admin_credential_fingerprint((string) $admin['password_hash']), $credential)) {
+            admin_clear_auth();
+            return null;
+        }
+    } catch (Throwable $e) {
+        app_log('error', 'admin session validation failed', ['type' => get_class($e)]);
+        admin_clear_auth();
+        return null;
+    }
+
+    $_SESSION['admin_last_activity'] = $now;
+    $_SESSION['admin'] = ['id' => (int) $admin['id'], 'username' => (string) $admin['username']];
+    return $_SESSION['admin'];
+}
+
+function admin_credential_fingerprint(string $passwordHash): string
+{
+    global $CONFIG;
+    return hash_hmac('sha256', $passwordHash, (string) ($CONFIG['app_secret'] ?? ''));
+}
+
+/** Forget expired, legacy or revoked admin access, retaining patient state. */
+function admin_clear_auth(): void
+{
+    unset($_SESSION['admin'], $_SESSION['login_at'], $_SESSION['admin_last_activity'], $_SESSION['admin_credential']);
+    $_SESSION['csrf'] = bin2hex(random_bytes(32));
+    if (session_status() === PHP_SESSION_ACTIVE) {
+        session_regenerate_id(true);
+    }
+}
+
+/** Called only after password verification or a successful password update. */
+function admin_set_session(array $admin, bool $newLogin = true): bool
+{
+    if (session_status() === PHP_SESSION_ACTIVE && !session_regenerate_id(true)) {
+        admin_clear_auth();
+        return false;
+    }
+    $_SESSION['admin'] = ['id' => (int) $admin['id'], 'username' => (string) $admin['username']];
+    $_SESSION['admin_credential'] = admin_credential_fingerprint((string) $admin['password_hash']);
+    $_SESSION['csrf'] = bin2hex(random_bytes(32));
+    if ($newLogin) {
+        $_SESSION['login_at'] = time();
+    }
+    $_SESSION['admin_last_activity'] = time();
+    return true;
 }
 
 function admin_logged_in(): bool
@@ -29,7 +97,13 @@ function admin_login_throttled(string $username): bool
 function admin_authenticate(string $username, string $password): bool
 {
     $username = trim($username);
-    if ($username === '' || $password === '' || admin_login_throttled($username)) {
+    if ($username === '' || $password === '') {
+        return false;
+    }
+    // Reserve an attempt before checking credentials. A successful probe alone
+    // cannot establish that the larger, consumed counter can be persisted.
+    $bucket = 'login|' . client_ip() . '|' . mb_strtolower($username, 'UTF-8');
+    if (!rate_limit_ok($bucket, 5, 900)) {
         return false;
     }
     try {
@@ -42,27 +116,27 @@ function admin_authenticate(string $username, string $password): bool
     }
 
     if (!$admin || !password_verify($password, (string) $admin['password_hash'])) {
-        rate_limit_ok('login|' . client_ip() . '|' . mb_strtolower($username, 'UTF-8'), 5, 900, true);
         app_log('warning', 'admin login failed', ['username' => $username]);
         return false;
     }
 
     if (password_needs_rehash((string) $admin['password_hash'], PASSWORD_DEFAULT)) {
         try {
-            $upd = db()->prepare('UPDATE admins SET password_hash = ? WHERE id = ?');
-            $upd->execute([password_hash($password, PASSWORD_DEFAULT), (int) $admin['id']]);
+            $newHash = password_hash($password, PASSWORD_DEFAULT);
+            $upd = db()->prepare('UPDATE admins SET password_hash = ? WHERE id = ? AND password_hash = ?');
+            $upd->execute([$newHash, (int) $admin['id'], $admin['password_hash']]);
+            if ($upd->rowCount() !== 1) {
+                return false;
+            }
+            $admin['password_hash'] = $newHash;
         } catch (Throwable $e) {
             // Non-fatal.
         }
     }
 
-    session_regenerate_id(true);
-    $_SESSION['admin'] = [
-        'id'       => (int) $admin['id'],
-        'username' => (string) $admin['username'],
-    ];
-    $_SESSION['csrf'] = bin2hex(random_bytes(32));
-    $_SESSION['login_at'] = time();
+    if (!admin_set_session($admin)) {
+        return false;
+    }
     app_log('info', 'admin login', ['username' => $admin['username']]);
     return true;
 }

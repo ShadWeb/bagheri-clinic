@@ -19,6 +19,36 @@ $done = false;
 $selfDeleted = false;
 $generatedConfigPreview = '';
 
+/** The operator provisions this secret outside the public wizard. */
+function install_setup_token(): string
+{
+    global $CONFIG;
+    $environmentToken = getenv('BAGHERI_INSTALL_TOKEN');
+    $token = $environmentToken !== false && $environmentToken !== '' ? $environmentToken : ($CONFIG['install_token'] ?? '');
+    return is_string($token) && preg_match('/\A[a-f0-9]{64}\z/i', $token) ? $token : '';
+}
+
+function install_request_authorized(): bool
+{
+    $expected = install_setup_token();
+    $provided = $_POST['install_token'] ?? null;
+    return $expected !== '' && is_string($provided) && hash_equals($expected, $provided);
+}
+
+function install_can_delete(string $lockFile): bool
+{
+    if (admin_logged_in()) {
+        return true;
+    }
+    $receipt = $_SESSION['install_receipt'] ?? null;
+    $completedAt = $_SESSION['install_completed_at'] ?? null;
+    if (!is_string($receipt) || !is_int($completedAt) || $completedAt > time() || time() - $completedAt >= 900) {
+        return false;
+    }
+    $lockHash = is_file($lockFile) ? @hash_file('sha256', $lockFile) : false;
+    return is_string($lockHash) && hash_equals($lockHash, $receipt);
+}
+
 function install_detect_base_url(): string
 {
     $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
@@ -60,6 +90,8 @@ return [
     'base_url'    => {$baseUrl},
     'debug'       => false,
     'app_secret'  => {$secret},
+    'admin_session_idle_timeout' => 1800,
+    'admin_session_absolute_timeout' => 28800,
     'log_path'    => __DIR__ . '/storage/logs/app.log',
     'rate_limit'  => ['max' => 5, 'window' => 3600],
     'otp_enabled'      => true,
@@ -312,16 +344,24 @@ $clinicDefaults = clinic_data();
 $detectedBaseUrl = install_detect_base_url();
 
 if ($alreadyInstalled && is_post() && (string) ($_POST['action'] ?? '') === 'self_delete') {
-    if (!csrf_ok($_POST['csrf'] ?? '')) {
+    if (!install_can_delete($lockFile)) {
+        http_response_code(403);
+        $errors[] = 'برای حذف فایل نصب، ابتدا وارد پنل مدیریت شوید.';
+    } elseif (!csrf_ok($_POST['csrf'] ?? '')) {
         $errors[] = 'نشست شما منقضی شده است. صفحه را دوباره بارگذاری کنید.';
     } elseif (@unlink(__FILE__)) {
         $selfDeleted = true;
+        unset($_SESSION['install_receipt'], $_SESSION['install_completed_at']);
     } else {
         $errors[] = 'حذف خودکار فایل install.php به دلیل سطح دسترسی سرور ممکن نشد. لطفاً آن را دستی از File Manager حذف کنید.';
     }
 }
 
 if (!$alreadyInstalled && is_post()) {
+    if (!install_request_authorized()) {
+        http_response_code(403);
+        $errors[] = 'توکن راه‌اندازی معتبر نیست. توکن را از تنظیمات خصوصی سرور دریافت کنید.';
+    }
     if (!csrf_ok($_POST['csrf'] ?? '')) {
         $errors[] = 'نشست شما منقضی شده است. صفحه را دوباره بارگذاری کنید.';
     }
@@ -353,97 +393,102 @@ if (!$alreadyInstalled && is_post()) {
         $errors[] = 'شماره تماس قابل شماره‌گیری باید با ۰ شروع شود و ۱۰ تا ۱۲ رقم باشد (یا فعلاً خالی بگذارید).';
     }
 
-    $needsConfigWrite = !APP_CONFIGURED;
-    $newConfig = $CONFIG;
-
-    if ($needsConfigWrite) {
-        $driver = (string) ($_POST['driver'] ?? 'mysql');
-        if (!in_array($driver, ['mysql', 'sqlite'], true)) {
-            $errors[] = 'نوع پایگاه داده معتبر نیست.';
-        }
-        $dbHost = trim(str_replace("\0", '', (string) ($_POST['db_host'] ?? 'localhost')));
-        $dbPort = (int) en_digits((string) ($_POST['db_port'] ?? '3306'));
-        $dbName = trim(str_replace("\0", '', (string) ($_POST['db_name'] ?? '')));
-        $dbUser = trim(str_replace("\0", '', (string) ($_POST['db_user'] ?? '')));
-        $dbPass = str_replace("\0", '', (string) ($_POST['db_pass'] ?? ''));
-        $baseUrl = rtrim(trim(str_replace("\0", '', (string) ($_POST['base_url'] ?? $detectedBaseUrl))), '/');
-
-        if ($baseUrl === '' || !preg_match('#^https?://#i', $baseUrl) || !filter_var($baseUrl, FILTER_VALIDATE_URL)) {
-            $errors[] = 'نشانی سایت (URL) معتبر نیست؛ باید با http:// یا https:// شروع شود.';
-        }
-        if ($driver === 'mysql') {
-            if ($dbHost === '' || preg_match('/[\s;]/', $dbHost)) {
-                $errors[] = 'هاست پایگاه داده معتبر نیست (معمولاً localhost).';
-            }
-            if ($dbPort < 1 || $dbPort > 65535) {
-                $errors[] = 'پورت پایگاه داده باید بین ۱ تا ۶۵۵۳۵ باشد.';
-            }
-            if ($dbName === '' || preg_match('/[\s;]/', $dbName)) {
-                $errors[] = 'نام پایگاه داده (Database Name) معتبر نیست.';
-            }
-            if ($dbUser === '') {
-                $errors[] = 'نام کاربری پایگاه داده را وارد کنید.';
-            }
-        }
-
-        if (!$errors) {
-            $newConfig = [
-                'driver'      => $driver,
-                'sqlite_path' => APP_ROOT . '/storage/clinic.sqlite',
-                'mysql'       => [
-                    'host'    => $dbHost,
-                    'port'    => $dbPort,
-                    'db'      => $dbName,
-                    'user'    => $dbUser,
-                    'pass'    => $dbPass,
-                    'charset' => 'utf8mb4',
-                ],
-                'timezone'    => 'Asia/Tehran',
-                'base_url'    => $baseUrl,
-                'debug'       => false,
-                'app_secret'  => bin2hex(random_bytes(32)),
-                'log_path'    => APP_ROOT . '/storage/logs/app.log',
-                'rate_limit'  => ['max' => 5, 'window' => 3600],
-                'otp_enabled'      => true,
-                'otp_required'     => true,
-                'otp_api_base'     => 'https://api.approagency.ir/api',
-                'otp_package_name' => 'com.delfan.cinema',
-                'otp_timeout'      => 12,
-            ];
-
-            $connErr = '';
-            if (!install_test_connection($newConfig, $connErr)) {
-                $errors[] = $connErr;
-            } else {
-                $configCode = install_render_config_php($newConfig);
-                $written = @file_put_contents($configPath, $configCode, LOCK_EX);
-                if ($written === false) {
-                    $generatedConfigPreview = $configCode;
-                    $errors[] = 'اتصال به دیتابیس برقرار شد، اما سرور اجازه ساخت فایل config.php در مسیر بالادست public_html را نداد. محتوای زیر را در config.php ذخیره کنید و دوباره روی دکمه نصب بزنید.';
-                } else {
-                    @chmod($configPath, 0640);
-                    $CONFIG = $newConfig;
-                }
-            }
-        }
-    }
-
+    $installGuard = null;
     if (!$errors) {
-        if (!is_dir(dirname($lockFile))) {
-            @mkdir(dirname($lockFile), 0775, true);
-        }
-        $installGuard = @fopen(dirname($lockFile) . '/install.guard', 'c+');
         try {
+            if (!is_dir($storageDir) && !@mkdir($storageDir, 0775, true) && !is_dir($storageDir)) {
+                throw new RuntimeException('Installation storage is not writable.');
+            }
+            $installGuard = @fopen($storageDir . '/install.guard', 'c+');
             if (!$installGuard || !flock($installGuard, LOCK_EX)) {
                 throw new RuntimeException('Installation storage is not writable.');
             }
             clearstatcache(true, $lockFile);
-            if (is_file($lockFile)) {
+            clearstatcache(true, $configPath);
+            if (file_exists($lockFile)) {
                 throw new RuntimeException('Installation already completed.');
+            }
+            // Another request may have created config.php while we waited.
+            if (!APP_CONFIGURED && file_exists($configPath)) {
+                throw new RuntimeException('Configuration changed. Reload the installer.');
             }
             if (!extension_loaded('mbstring') || !extension_loaded('openssl')) {
                 throw new RuntimeException('Required PHP extensions are missing.');
             }
+
+            if (!APP_CONFIGURED) {
+                $driver = (string) ($_POST['driver'] ?? 'mysql');
+                if (!in_array($driver, ['mysql', 'sqlite'], true)) {
+                    $errors[] = 'نوع پایگاه داده معتبر نیست.';
+                }
+                $dbHost = trim(str_replace("\0", '', (string) ($_POST['db_host'] ?? 'localhost')));
+                $dbPort = (int) en_digits((string) ($_POST['db_port'] ?? '3306'));
+                $dbName = trim(str_replace("\0", '', (string) ($_POST['db_name'] ?? '')));
+                $dbUser = trim(str_replace("\0", '', (string) ($_POST['db_user'] ?? '')));
+                $dbPass = str_replace("\0", '', (string) ($_POST['db_pass'] ?? ''));
+                $baseUrl = rtrim(trim(str_replace("\0", '', (string) ($_POST['base_url'] ?? $detectedBaseUrl))), '/');
+
+                if ($baseUrl === '' || !preg_match('#^https?://#i', $baseUrl) || !filter_var($baseUrl, FILTER_VALIDATE_URL)) {
+                    $errors[] = 'نشانی سایت (URL) معتبر نیست؛ باید با http:// یا https:// شروع شود.';
+                }
+                if ($driver === 'mysql') {
+                    if ($dbHost === '' || preg_match('/[\s;]/', $dbHost)) {
+                        $errors[] = 'هاست پایگاه داده معتبر نیست (معمولاً localhost).';
+                    }
+                    if ($dbPort < 1 || $dbPort > 65535) {
+                        $errors[] = 'پورت پایگاه داده باید بین ۱ تا ۶۵۵۳۵ باشد.';
+                    }
+                    if ($dbName === '' || preg_match('/[\s;]/', $dbName)) {
+                        $errors[] = 'نام پایگاه داده (Database Name) معتبر نیست.';
+                    }
+                    if ($dbUser === '') {
+                        $errors[] = 'نام کاربری پایگاه داده را وارد کنید.';
+                    }
+                }
+
+                if (!$errors) {
+                    $newConfig = [
+                        'driver'      => $driver,
+                        'sqlite_path' => APP_ROOT . '/storage/clinic.sqlite',
+                        'mysql'       => [
+                            'host' => $dbHost, 'port' => $dbPort, 'db' => $dbName,
+                            'user' => $dbUser, 'pass' => $dbPass, 'charset' => 'utf8mb4',
+                        ],
+                        'timezone'    => 'Asia/Tehran',
+                        'base_url'    => $baseUrl,
+                        'debug'       => false,
+                        'app_secret'  => bin2hex(random_bytes(32)),
+                        'log_path'    => APP_ROOT . '/storage/logs/app.log',
+                        'rate_limit'  => ['max' => 5, 'window' => 3600],
+                        'otp_enabled' => true,
+                        'otp_required' => true,
+                        'otp_api_base' => 'https://api.approagency.ir/api',
+                        'otp_package_name' => 'com.delfan.cinema',
+                        'otp_timeout' => 12,
+                    ];
+                    $connErr = '';
+                    if (!install_test_connection($newConfig, $connErr)) {
+                        $errors[] = $connErr;
+                    } else {
+                        $configCode = install_render_config_php($newConfig);
+                        $temporaryConfig = $configPath . '.' . bin2hex(random_bytes(8)) . '.tmp';
+                        try {
+                            $written = @file_put_contents($temporaryConfig, $configCode, LOCK_EX);
+                            @chmod($temporaryConfig, 0640);
+                            if ($written !== strlen($configCode) || file_exists($configPath) || !@rename($temporaryConfig, $configPath)) {
+                                $generatedConfigPreview = $configCode;
+                                $errors[] = 'اتصال به دیتابیس برقرار شد، اما سرور اجازه ساخت فایل config.php در مسیر بالادست public_html را نداد. محتوای زیر را در config.php ذخیره کنید و دوباره روی دکمه نصب بزنید.';
+                            } else {
+                                $CONFIG = $newConfig;
+                            }
+                        } finally {
+                            if (is_file($temporaryConfig)) @unlink($temporaryConfig);
+                        }
+                    }
+                }
+            }
+
+            if (!$errors) {
             $pdo = db();
             $driver = db_driver();
             foreach (install_ddl($driver) as $sql) {
@@ -456,7 +501,7 @@ if (!$alreadyInstalled && is_post()) {
 
             $adminCount = (int) $pdo->query('SELECT COUNT(*) FROM admins')->fetchColumn();
             if ($adminCount > 0) {
-                $errors[] = 'قبلاً یک مدیر ساخته شده است. برای نصب مجدد، ابتدا رکورد مدیر را حذف کنید.';
+                $errors[] = 'قبلاً یک مدیر ساخته شده است. نصب دوباره مجاز نیست؛ وارد پنل مدیریت شوید و فایل نصب را حذف کنید.';
             } else {
                 $settingsCount = (int) $pdo->query('SELECT COUNT(*) FROM settings')->fetchColumn();
                 if ($settingsCount === 0) {
@@ -482,16 +527,20 @@ if (!$alreadyInstalled && is_post()) {
                     install_update_seo_domain((string) $CONFIG['base_url']);
                 }
 
-                $locked = @file_put_contents($lockFile, json_encode([
+                $lockContents = json_encode([
                     'installed_at' => date('c'),
                     'driver'       => $driver,
                     'admin'        => $username,
-                ], JSON_UNESCAPED_UNICODE));
-                if ($locked === false) {
-                    $errors[] = 'نصب انجام شد اما ساخت فایل قفل ممکن نشد. فایل install.php را دستی حذف کنید.';
+                    'nonce'        => bin2hex(random_bytes(16)),
+                ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+                if (@file_put_contents($lockFile, $lockContents, LOCK_EX) !== strlen($lockContents)) {
+                    throw new RuntimeException('Installation lock could not be saved. Remove install.php manually.');
                 }
+                $_SESSION['install_receipt'] = hash('sha256', $lockContents);
+                $_SESSION['install_completed_at'] = time();
                 $done = true;
                 app_log('info', 'installation completed', ['driver' => $driver, 'admin' => $username]);
+            }
             }
         } catch (Throwable $e) {
             app_log('error', 'installation failed', ['error' => $e->getMessage()]);
@@ -517,8 +566,10 @@ $driverOk = $configExists
 $extOk = extension_loaded('mbstring') && extension_loaded('json') && extension_loaded('openssl');
 $storageWritable = is_dir($storageDir) ? is_writable($storageDir) : is_writable(APP_ROOT);
 $rootWritable = is_writable(APP_ROOT);
-$canRunInstall = $phpOk && $driverOk && $extOk && $storageWritable;
-$installedNow = ($alreadyInstalled || $done) && !$errors;
+$setupTokenReady = install_setup_token() !== '';
+$canRunInstall = $phpOk && $driverOk && $extOk && $storageWritable && $setupTokenReady;
+$installedNow = $alreadyInstalled || $done;
+$canDelete = $installedNow && install_can_delete($lockFile);
 $selectedDriver = (string) ($_POST['driver'] ?? ($hasMysql ? 'mysql' : 'sqlite'));
 ?><!DOCTYPE html>
 <html lang="fa" dir="rtl">
@@ -559,11 +610,11 @@ $selectedDriver = (string) ($_POST['driver'] ?? ($hasMysql ? 'mysql' : 'sqlite')
       <div class="btn-row">
         <a class="abtn primary" href="admin/login.php">ورود به پنل مدیریت</a>
         <a class="abtn" href="index.php">مشاهده سایت</a>
-        <form method="post" style="margin:0" onsubmit="return confirm('فایل install.php برای همیشه از هاست حذف شود؟')">
+        <?php if ($canDelete): ?><form method="post" style="margin:0" onsubmit="return confirm('فایل install.php برای همیشه از هاست حذف شود؟')">
           <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
           <input type="hidden" name="action" value="self_delete">
           <button class="abtn danger" type="submit">حذف خودکار install.php</button>
-        </form>
+        </form><?php endif; ?>
       </div>
       <?php foreach ($errors as $error): ?><div class="alert"><?= e($error) ?></div><?php endforeach; ?>
 
@@ -590,6 +641,10 @@ $selectedDriver = (string) ($_POST['driver'] ?? ($hasMysql ? 'mysql' : 'sqlite')
 
       <?php foreach ($errors as $error): ?><div class="alert"><?= e($error) ?></div><?php endforeach; ?>
 
+      <?php if (!$setupTokenReady): ?>
+        <div class="alert">پیش از نصب، یک توکن تصادفی ۶۴ رقمی هگز در متغیر محیطی BAGHERI_INSTALL_TOKEN یا گزینه install_token در config.php خصوصی سرور تنظیم کنید. روش ساخت توکن در README آمده است.</div>
+      <?php endif; ?>
+
       <?php if ($generatedConfigPreview !== ''): ?>
         <div class="field">
           <span>محتوای تولیدشده برای config.php (در مسیر یک پوشه بالاتر از public_html ذخیره کنید):</span>
@@ -600,6 +655,7 @@ $selectedDriver = (string) ($_POST['driver'] ?? ($hasMysql ? 'mysql' : 'sqlite')
       <?php if ($canRunInstall): ?>
       <form method="post" autocomplete="off">
         <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
+        <label class="field"><span>توکن راه‌اندازی خصوصی سرور</span><input class="ltr" type="password" name="install_token" required minlength="64" maxlength="64" autocomplete="off"><span class="hint">توکن را از تنظیمات خصوصی هاست وارد کنید.</span></label>
 
         <?php if (!$configExists): ?>
           <div class="install-sec">۱. اتصال به پایگاه داده</div>

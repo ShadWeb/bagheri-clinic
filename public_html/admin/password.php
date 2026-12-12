@@ -31,9 +31,15 @@ if (is_post()) {
             if (!$hash || !password_verify($current, (string) $hash)) {
                 $errors[] = 'رمز عبور فعلی درست نیست.';
             } else {
-                $upd = db()->prepare('UPDATE admins SET password_hash = ? WHERE id = ?');
-                $upd->execute([password_hash($new, PASSWORD_DEFAULT), (int) $user['id']]);
-                $_SESSION['csrf'] = bin2hex(random_bytes(32));
+                $newHash = password_hash($new, PASSWORD_DEFAULT);
+                $upd = db()->prepare('UPDATE admins SET password_hash = ? WHERE id = ? AND password_hash = ?');
+                $upd->execute([$newHash, (int) $user['id'], $hash]);
+                if ($upd->rowCount() !== 1) {
+                    throw new RuntimeException('Admin credentials changed concurrently.');
+                }
+                if (!admin_set_session($user + ['password_hash' => $newHash], false)) {
+                    redirect('login.php');
+                }
                 app_log('info', 'admin password changed', ['username' => $user['username'] ?? '']);
                 flash_set('success', 'رمز عبور تغییر کرد.');
                 redirect('password.php');

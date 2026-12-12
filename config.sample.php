@@ -18,6 +18,11 @@ return [
     'debug'       => false,
     // Generate once: php -r "echo bin2hex(random_bytes(32));"
     'app_secret'  => 'GENERATE_A_LONG_RANDOM_SECRET',
+    // First installation requires a separately generated 64-character hex
+    // token here or in BAGHERI_INSTALL_TOKEN. Clear it after installation.
+    'install_token' => '',
+    'admin_session_idle_timeout' => 1800,     // 30 minutes without admin activity
+    'admin_session_absolute_timeout' => 28800, // 8 hours, even with activity
     'log_path'    => __DIR__ . '/storage/logs/app.log',
     'rate_limit'  => ['max' => 5, 'window' => 3600],
     // Patient SMS OTP verification (approagency.ir)

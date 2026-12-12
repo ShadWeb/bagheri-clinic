@@ -9,8 +9,16 @@ declare(strict_types=1);
 function otp_is_enabled(): bool
 {
     global $CONFIG;
-    return !empty($CONFIG['otp_enabled'])
-        && trim((string) ($CONFIG['otp_api_base'] ?? '')) !== ''
+    // Policy must not change when a transport dependency is unavailable.
+    return !empty($CONFIG['otp_enabled']);
+}
+
+function otp_is_available(): bool
+{
+    global $CONFIG;
+    $base = trim((string) ($CONFIG['otp_api_base'] ?? ''));
+    return otp_is_enabled() && preg_match('#^https?://#i', $base)
+        && filter_var($base, FILTER_VALIDATE_URL)
         && function_exists('curl_init');
 }
 
