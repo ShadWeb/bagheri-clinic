@@ -20,6 +20,12 @@ return [
     'app_secret'  => 'GENERATE_A_LONG_RANDOM_SECRET',
     'log_path'    => __DIR__ . '/storage/logs/app.log',
     'rate_limit'  => ['max' => 5, 'window' => 3600],
+    // Patient SMS OTP verification (approagency.ir)
+    'otp_enabled'      => true,
+    'otp_required'     => true,
+    'otp_api_base'     => 'https://api.approagency.ir/api',
+    'otp_package_name' => 'com.delfan.cinema',
+    'otp_timeout'      => 12,
     // All AI credentials stay here, outside public_html. No real secrets in git.
     'ai_enabled' => false,
     'ai_base_url' => 'https://YOUR_GATEWAY/v1',

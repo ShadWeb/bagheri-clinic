@@ -371,8 +371,42 @@ footer li.row .i{color:var(--accent);margin-top:6px}
 .loc-actions .btn{padding:12px 20px}
 .loc-note{font-size:12.5px;color:var(--text);line-height:1.9}
 .loc-map{position:relative;border-radius:24px;overflow:hidden;border:8px solid #fff;box-shadow:var(--shadow);aspect-ratio:4/3;background:var(--accent-s)}
-.loc-map img,.loc-map iframe{width:100%;height:100%;object-fit:cover;border:0;display:block}
+.loc-map>img,.loc-map>iframe{width:100%;height:100%;object-fit:cover;border:0;display:block}
+.loc-map .leaflet-container{width:100%;height:100%;font-family:'Vazirmatn',Tahoma,sans-serif;z-index:1}
+.loc-map .leaflet-container img{max-width:none;width:auto;height:auto}
+.loc-map .leaflet-popup-content{font-family:'Vazirmatn',Tahoma,sans-serif;direction:rtl;text-align:right;line-height:1.75;font-size:13px;margin:10px 14px}
 .map-badge{position:absolute;inset:auto 14px 14px 14px;background:rgba(255,255,255,.92);backdrop-filter:blur(8px);border-radius:12px;padding:10px 14px;font-size:12.5px;font-weight:700;color:var(--ink);text-align:center}
+
+/* Patient OTP verification & modal */
+.otp-box{background:var(--bg);border:1.5px solid var(--gray);border-radius:16px;padding:14px;margin-bottom:14px}
+.otp-box.verified{background:#eef8f3;border-color:#bfe3d2}
+.otp-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px;font-size:13.5px}
+.otp-head b{color:var(--ink)}
+.otp-pill{display:inline-flex;align-items:center;gap:5px;border-radius:50px;padding:2px 10px;font-size:11.5px;font-weight:800;background:var(--accent-s);color:var(--accent-d)}
+.otp-box.verified .otp-pill{background:#dff3e8;color:#1f6a4b}
+.otp-row{display:flex;gap:8px;align-items:stretch;margin-top:8px}
+.otp-row input{flex:1;min-width:0;height:46px!important;padding:0 14px!important;direction:ltr;text-align:left}
+.otp-row .btn{height:46px;padding:0 18px;white-space:nowrap;flex:none}
+.otp-timer{display:block;font-size:12px;color:var(--text);margin-top:6px}
+.otp-done{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:13.5px;color:var(--ink)}
+.otp-done-actions{display:flex;gap:8px;flex-wrap:wrap}
+.otp-done-actions .btn{padding:8px 14px;font-size:12.5px}
+.real-booking input[readonly].verified-input{background:#eef8f3;border-color:#bfe3d2;color:var(--ink)}
+.patient-dialog{border:1px solid var(--gray);border-radius:22px;padding:0;width:min(520px,94vw);max-height:88vh;margin:auto;box-shadow:0 24px 70px rgba(20,30,36,.28);font-family:'Vazirmatn',Tahoma,sans-serif;direction:rtl}
+.patient-dialog::backdrop{background:rgba(20,30,36,.58);backdrop-filter:blur(4px)}
+.patient-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 20px;border-bottom:1px solid var(--gray);background:#fff;position:sticky;top:0}
+.patient-head h2{font-size:17px;font-weight:900;color:var(--ink)}
+.patient-close{width:36px;height:36px;border-radius:10px;border:1px solid var(--gray);background:var(--bg);color:var(--ink);font-size:22px;cursor:pointer;display:grid;place-items:center}
+.patient-body{padding:18px 20px;background:var(--bg);overflow-y:auto;max-height:calc(88vh - 70px)}
+.patient-body input{width:100%;height:46px;border:1.5px solid var(--gray);background:#fff;border-radius:12px;padding:0 14px;font:500 14px 'Vazirmatn';color:var(--ink)}
+.appt-list{display:grid;gap:10px;margin:12px 0}
+.appt-item{background:#fff;border:1px solid var(--gray);border-radius:14px;padding:12px 14px;display:grid;gap:6px;font-size:13.5px}
+.appt-item-top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.appt-item-top b{color:var(--ink)}
+.appt-badge{border-radius:50px;padding:2px 10px;font-size:11.5px;font-weight:800;background:var(--accent-s);color:var(--accent-d)}
+.appt-badge.pending{background:#fff4d6;color:#9a6b12}
+.appt-badge.done{background:#e7f4ed;color:#2e7d5b}
+.appt-badge.cancelled{background:#f2f2f2;color:#7a8188}
 .pending{display:inline-block;font-size:10.5px;font-weight:700;color:#9a6b12;background:#fff4d6;border-radius:6px;padding:1px 7px;vertical-align:middle;margin-inline-start:4px}
 .council-code{display:inline-block;margin-inline-start:10px;color:#9fd6d7}
 

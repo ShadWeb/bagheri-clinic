@@ -3,17 +3,124 @@ declare(strict_types=1);
 require_once __DIR__ . '/_core/bootstrap.php';
 
 /**
- * One-time installer.
+ * WordPress-style one-step installer.
  *
- * Creates tables, seeds settings/services from content/clinic.json, creates the
- * first admin and writes storage/installed.lock. Once locked, the form is
- * disabled — but delete this file from the server after a successful install.
+ * When config.php does not exist yet, tests the database connection, writes
+ * APP_ROOT/config.php with a fresh app_secret, creates tables, seeds initial
+ * clinic settings/services, creates the first admin, and writes installed.lock.
  */
 
-$lockFile = ($CONFIG['storage_path'] ?? (APP_ROOT . '/storage')) . '/installed.lock';
+$storageDir = $CONFIG['storage_path'] ?? (APP_ROOT . '/storage');
+$lockFile = $storageDir . '/installed.lock';
+$configPath = APP_ROOT . '/config.php';
 $alreadyInstalled = is_file($lockFile);
 $errors = [];
 $done = false;
+$selfDeleted = false;
+$generatedConfigPreview = '';
+
+function install_detect_base_url(): string
+{
+    $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+        || (($_SERVER['SERVER_PORT'] ?? '') === '443')
+        || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
+    $scheme = $https ? 'https' : 'http';
+    $host = preg_replace('/[^A-Za-z0-9.\-:]/', '', (string) ($_SERVER['HTTP_HOST'] ?? 'localhost')) ?: 'localhost';
+    $scriptDir = str_replace('\\', '/', dirname((string) ($_SERVER['SCRIPT_NAME'] ?? '/install.php')));
+    $basePath = ($scriptDir === '/' || $scriptDir === '.' || $scriptDir === '\\') ? '' : rtrim($scriptDir, '/');
+    return $scheme . '://' . $host . $basePath;
+}
+
+function install_render_config_php(array $cfg): string
+{
+    $driver = var_export((string) $cfg['driver'], true);
+    $host = var_export((string) $cfg['mysql']['host'], true);
+    $port = (int) $cfg['mysql']['port'];
+    $db = var_export((string) $cfg['mysql']['db'], true);
+    $user = var_export((string) $cfg['mysql']['user'], true);
+    $pass = var_export((string) $cfg['mysql']['pass'], true);
+    $baseUrl = var_export((string) $cfg['base_url'], true);
+    $secret = var_export((string) $cfg['app_secret'], true);
+
+    return <<<PHP
+<?php
+// Generated automatically by public_html/install.php. Never commit this file.
+return [
+    'driver'      => {$driver},
+    'sqlite_path' => __DIR__ . '/storage/clinic.sqlite',
+    'mysql'       => [
+        'host'    => {$host},
+        'port'    => {$port},
+        'db'      => {$db},
+        'user'    => {$user},
+        'pass'    => {$pass},
+        'charset' => 'utf8mb4',
+    ],
+    'timezone'    => 'Asia/Tehran',
+    'base_url'    => {$baseUrl},
+    'debug'       => false,
+    'app_secret'  => {$secret},
+    'log_path'    => __DIR__ . '/storage/logs/app.log',
+    'rate_limit'  => ['max' => 5, 'window' => 3600],
+    'otp_enabled'      => true,
+    'otp_required'     => true,
+    'otp_api_base'     => 'https://api.approagency.ir/api',
+    'otp_package_name' => 'com.delfan.cinema',
+    'otp_timeout'      => 12,
+    'ai_enabled'  => false,
+    'ai_base_url' => 'https://YOUR_GATEWAY/v1',
+    'ai_api_key'  => 'YOUR_API_KEY_OR_PROXY_CLIENT_TOKEN',
+    'ai_model'    => 'YOUR_MODEL_NAME',
+    'ai_timeout'  => 22,
+    'ai_max_tokens' => 500,
+    'ai_daily_limit' => 100,
+    'ai_session_limit' => 15,
+    'ai_ip_limit' => 30,
+    'ai_proxy_secret' => '',
+];
+
+PHP;
+}
+
+function install_test_connection(array $cfg, string &$errorOut): bool
+{
+    $options = [
+        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+        PDO::ATTR_TIMEOUT => 5,
+    ];
+    try {
+        if ($cfg['driver'] === 'sqlite') {
+            $dir = dirname($cfg['sqlite_path']);
+            if (!is_dir($dir) && !@mkdir($dir, 0775, true)) {
+                $errorOut = 'پوشه storage برای ساخت فایل دیتابیس SQLite قابل ایجاد نیست.';
+                return false;
+            }
+            new PDO('sqlite:' . $cfg['sqlite_path'], null, null, $options);
+            return true;
+        }
+        $m = $cfg['mysql'];
+        $dsn = sprintf(
+            'mysql:host=%s;port=%d;dbname=%s;charset=utf8mb4',
+            $m['host'],
+            (int) $m['port'],
+            $m['db']
+        );
+        new PDO($dsn, $m['user'], $m['pass'], $options);
+        return true;
+    } catch (PDOException $e) {
+        $msg = $e->getMessage();
+        if (str_contains($msg, '1045') || stripos($msg, 'Access denied') !== false) {
+            $errorOut = 'نام کاربری یا رمز عبور پایگاه داده نادرست است یا دسترسی کاربر به دیتابیس داده نشده است.';
+        } elseif (str_contains($msg, '1049') || stripos($msg, 'Unknown database') !== false) {
+            $errorOut = 'دیتابیسی با این نام پیدا نشد. ابتدا دیتابیس را در پنل هاست (cPanel/DirectAdmin) بسازید.';
+        } elseif (str_contains($msg, '2002') || stripos($msg, 'refused') !== false || stripos($msg, 'getaddrinfo') !== false) {
+            $errorOut = 'اتصال به سرور پایگاه داده برقرار نشد. هاست (معمولاً localhost) و پورت را بررسی کنید.';
+        } else {
+            $errorOut = 'خطا در اتصال به پایگاه داده: ' . $msg;
+        }
+        return false;
+    }
+}
 
 function install_ddl(string $driver): array
 {
@@ -122,16 +229,41 @@ function install_ddl(string $driver): array
     ];
 }
 
-function install_seed_settings(): void
+function install_seed_settings(array $overrides = []): void
 {
     $clinic = clinic_data();
+    $defaultName = (string) ($clinic['name_fa'] ?? 'کلینیک دندانپزشکی دکتر رضا باقری');
+    $defaultDoctor = (string) ($clinic['doctor_fa'] ?? 'دکتر رضا باقری');
+    $defaultSpec = (string) ($clinic['specialty_fa'] ?? 'دندانپزشکی تخصصی و زیبایی');
+    $defaultAddr = (string) ($clinic['address_fa'] ?? '');
+    $defaultPhoneFa = (string) ($clinic['phone1_fa'] ?? '۰۲۱-XXXXXXXX');
+    $defaultPhone = (string) ($clinic['phone1'] ?? '');
+
+    $nameFa = ($overrides['name_fa'] ?? '') !== '' ? $overrides['name_fa'] : $defaultName;
+    $doctorFa = ($overrides['doctor_name'] ?? '') !== '' ? $overrides['doctor_name'] : $defaultDoctor;
+    $specFa = ($overrides['specialty_fa'] ?? '') !== '' ? $overrides['specialty_fa'] : $defaultSpec;
+    $addrFa = ($overrides['address_fa'] ?? '') !== '' ? $overrides['address_fa'] : $defaultAddr;
+    $phoneRaw = ($overrides['phone1'] ?? '') !== '' ? $overrides['phone1'] : $defaultPhone;
+    $phoneFa = ($overrides['phone1_fa'] ?? '') !== ''
+        ? $overrides['phone1_fa']
+        : ($phoneRaw !== '' ? fa_digits($phoneRaw) : $defaultPhoneFa);
+
+    $addressPending = !empty($clinic['address_pending']);
+    if ($addrFa !== '' && $addrFa !== $defaultAddr && !str_contains($addrFa, 'در انتظار تأیید')) {
+        $addressPending = false;
+    }
+
+    $seoTitle = ($nameFa !== $defaultName)
+        ? ($nameFa . ' | رزرو نوبت آنلاین')
+        : (string) ($clinic['seo']['title'] ?? ($nameFa . ' | رزرو نوبت آنلاین'));
+
     $map = [
-        'name_fa'               => (string) ($clinic['name_fa'] ?? 'کلینیک دندانپزشکی دکتر رضا باقری'),
-        'doctor_name'           => (string) ($clinic['doctor_fa'] ?? 'دکتر رضا باقری'),
-        'specialty_fa'          => (string) ($clinic['specialty_fa'] ?? 'دندانپزشکی تخصصی و زیبایی'),
-        'address_fa'            => (string) ($clinic['address_fa'] ?? ''),
-        'phone1_fa'             => (string) ($clinic['phone1_fa'] ?? '۰۲۱-XXXXXXXX'),
-        'phone1'                => (string) ($clinic['phone1'] ?? ''),
+        'name_fa'               => $nameFa,
+        'doctor_name'           => $doctorFa,
+        'specialty_fa'          => $specFa,
+        'address_fa'            => $addrFa,
+        'phone1_fa'             => $phoneFa,
+        'phone1'                => $phoneRaw,
         'phone2_fa'             => (string) ($clinic['phone2_fa'] ?? ''),
         'phone2'                => (string) ($clinic['phone2'] ?? ''),
         'whatsapp'              => (string) ($clinic['whatsapp'] ?? ''),
@@ -148,13 +280,44 @@ function install_seed_settings(): void
         'council_code'          => (string) ($clinic['council_code'] ?? '58843'),
         'council_code_verified' => !empty($clinic['council_code_verified']) ? '1' : '0',
         'show_council_code'     => !empty($clinic['show_council_code']) ? '1' : '0',
-        'address_pending'       => !empty($clinic['address_pending']) ? '1' : '0',
+        'address_pending'       => $addressPending ? '1' : '0',
         'hours_pending'         => !empty($clinic['hours_pending']) ? '1' : '0',
-        'seo_title'             => (string) ($clinic['seo']['title'] ?? 'کلینیک دندانپزشکی دکتر رضا باقری | رزرو نوبت آنلاین'),
+        'seo_title'             => $seoTitle,
         'seo_description'       => (string) ($clinic['seo']['description'] ?? ''),
+        'otp_required'          => '1',
     ];
     foreach ($map as $key => $value) {
         setting_set($key, (string) $value);
+    }
+}
+
+function install_update_seo_domain(string $baseUrl): void
+{
+    $clean = rtrim($baseUrl, '/');
+    if ($clean === '' || $clean === 'https://bagheri-clinic.ir') {
+        return;
+    }
+    foreach (['robots.txt', 'sitemap.xml'] as $file) {
+        $path = WEB_ROOT . '/' . $file;
+        if (is_file($path) && is_writable($path)) {
+            $raw = @file_get_contents($path);
+            if (is_string($raw) && str_contains($raw, 'https://bagheri-clinic.ir')) {
+                @file_put_contents($path, str_replace('https://bagheri-clinic.ir', $clean, $raw), LOCK_EX);
+            }
+        }
+    }
+}
+
+$clinicDefaults = clinic_data();
+$detectedBaseUrl = install_detect_base_url();
+
+if ($alreadyInstalled && is_post() && (string) ($_POST['action'] ?? '') === 'self_delete') {
+    if (!csrf_ok($_POST['csrf'] ?? '')) {
+        $errors[] = 'نشست شما منقضی شده است. صفحه را دوباره بارگذاری کنید.';
+    } elseif (@unlink(__FILE__)) {
+        $selfDeleted = true;
+    } else {
+        $errors[] = 'حذف خودکار فایل install.php به دلیل سطح دسترسی سرور ممکن نشد. لطفاً آن را دستی از File Manager حذف کنید.';
     }
 }
 
@@ -162,9 +325,10 @@ if (!$alreadyInstalled && is_post()) {
     if (!csrf_ok($_POST['csrf'] ?? '')) {
         $errors[] = 'نشست شما منقضی شده است. صفحه را دوباره بارگذاری کنید.';
     }
-    $username = trim((string) ($_POST['username'] ?? ''));
-    $password = (string) ($_POST['password'] ?? '');
-    $confirm  = (string) ($_POST['password_confirm'] ?? '');
+
+    $username = trim(str_replace("\0", '', (string) ($_POST['username'] ?? '')));
+    $password = str_replace("\0", '', (string) ($_POST['password'] ?? ''));
+    $confirm  = str_replace("\0", '', (string) ($_POST['password_confirm'] ?? ''));
 
     if (!preg_match('/^[A-Za-z0-9_.-]{3,30}$/', $username)) {
         $errors[] = 'نام کاربری باید ۳ تا ۳۰ کاراکتر و فقط شامل حروف انگلیسی، عدد، نقطه، خط تیره یا زیرخط باشد.';
@@ -175,24 +339,120 @@ if (!$alreadyInstalled && is_post()) {
     if ($password !== $confirm) {
         $errors[] = 'تکرار رمز عبور مطابقت ندارد.';
     }
-    if (!APP_CONFIGURED) {
-        $errors[] = 'فایل config.php وجود ندارد یا کامل نیست.';
+
+    $overrides = [
+        'name_fa'      => normalize_text((string) ($_POST['name_fa'] ?? ''), 190),
+        'doctor_name'  => normalize_text((string) ($_POST['doctor_name'] ?? ''), 190),
+        'specialty_fa' => normalize_text((string) ($_POST['specialty_fa'] ?? ''), 190),
+        'address_fa'   => normalize_text((string) ($_POST['address_fa'] ?? ''), 250),
+        'phone1'       => normalize_phone((string) ($_POST['phone1'] ?? '')),
+        'phone1_fa'    => normalize_text((string) ($_POST['phone1_fa'] ?? ''), 40),
+    ];
+
+    if ($overrides['phone1'] !== '' && !preg_match('/^0\d{9,11}$/', $overrides['phone1'])) {
+        $errors[] = 'شماره تماس قابل شماره‌گیری باید با ۰ شروع شود و ۱۰ تا ۱۲ رقم باشد (یا فعلاً خالی بگذارید).';
+    }
+
+    $needsConfigWrite = !APP_CONFIGURED;
+    $newConfig = $CONFIG;
+
+    if ($needsConfigWrite) {
+        $driver = (string) ($_POST['driver'] ?? 'mysql');
+        if (!in_array($driver, ['mysql', 'sqlite'], true)) {
+            $errors[] = 'نوع پایگاه داده معتبر نیست.';
+        }
+        $dbHost = trim(str_replace("\0", '', (string) ($_POST['db_host'] ?? 'localhost')));
+        $dbPort = (int) en_digits((string) ($_POST['db_port'] ?? '3306'));
+        $dbName = trim(str_replace("\0", '', (string) ($_POST['db_name'] ?? '')));
+        $dbUser = trim(str_replace("\0", '', (string) ($_POST['db_user'] ?? '')));
+        $dbPass = str_replace("\0", '', (string) ($_POST['db_pass'] ?? ''));
+        $baseUrl = rtrim(trim(str_replace("\0", '', (string) ($_POST['base_url'] ?? $detectedBaseUrl))), '/');
+
+        if ($baseUrl === '' || !preg_match('#^https?://#i', $baseUrl) || !filter_var($baseUrl, FILTER_VALIDATE_URL)) {
+            $errors[] = 'نشانی سایت (URL) معتبر نیست؛ باید با http:// یا https:// شروع شود.';
+        }
+        if ($driver === 'mysql') {
+            if ($dbHost === '' || preg_match('/[\s;]/', $dbHost)) {
+                $errors[] = 'هاست پایگاه داده معتبر نیست (معمولاً localhost).';
+            }
+            if ($dbPort < 1 || $dbPort > 65535) {
+                $errors[] = 'پورت پایگاه داده باید بین ۱ تا ۶۵۵۳۵ باشد.';
+            }
+            if ($dbName === '' || preg_match('/[\s;]/', $dbName)) {
+                $errors[] = 'نام پایگاه داده (Database Name) معتبر نیست.';
+            }
+            if ($dbUser === '') {
+                $errors[] = 'نام کاربری پایگاه داده را وارد کنید.';
+            }
+        }
+
+        if (!$errors) {
+            $newConfig = [
+                'driver'      => $driver,
+                'sqlite_path' => APP_ROOT . '/storage/clinic.sqlite',
+                'mysql'       => [
+                    'host'    => $dbHost,
+                    'port'    => $dbPort,
+                    'db'      => $dbName,
+                    'user'    => $dbUser,
+                    'pass'    => $dbPass,
+                    'charset' => 'utf8mb4',
+                ],
+                'timezone'    => 'Asia/Tehran',
+                'base_url'    => $baseUrl,
+                'debug'       => false,
+                'app_secret'  => bin2hex(random_bytes(32)),
+                'log_path'    => APP_ROOT . '/storage/logs/app.log',
+                'rate_limit'  => ['max' => 5, 'window' => 3600],
+                'otp_enabled'      => true,
+                'otp_required'     => true,
+                'otp_api_base'     => 'https://api.approagency.ir/api',
+                'otp_package_name' => 'com.delfan.cinema',
+                'otp_timeout'      => 12,
+            ];
+
+            $connErr = '';
+            if (!install_test_connection($newConfig, $connErr)) {
+                $errors[] = $connErr;
+            } else {
+                $configCode = install_render_config_php($newConfig);
+                $written = @file_put_contents($configPath, $configCode, LOCK_EX);
+                if ($written === false) {
+                    $generatedConfigPreview = $configCode;
+                    $errors[] = 'اتصال به دیتابیس برقرار شد، اما سرور اجازه ساخت فایل config.php در مسیر بالادست public_html را نداد. محتوای زیر را در config.php ذخیره کنید و دوباره روی دکمه نصب بزنید.';
+                } else {
+                    @chmod($configPath, 0640);
+                    $CONFIG = $newConfig;
+                }
+            }
+        }
     }
 
     if (!$errors) {
+        if (!is_dir(dirname($lockFile))) {
+            @mkdir(dirname($lockFile), 0775, true);
+        }
         $installGuard = @fopen(dirname($lockFile) . '/install.guard', 'c+');
         try {
-            if (!$installGuard || !flock($installGuard, LOCK_EX)) throw new RuntimeException('Installation storage is not writable.');
+            if (!$installGuard || !flock($installGuard, LOCK_EX)) {
+                throw new RuntimeException('Installation storage is not writable.');
+            }
             clearstatcache(true, $lockFile);
-            if (is_file($lockFile)) throw new RuntimeException('Installation already completed.');
-            if (!extension_loaded('mbstring') || !extension_loaded('openssl')) throw new RuntimeException('Required PHP extensions are missing.');
+            if (is_file($lockFile)) {
+                throw new RuntimeException('Installation already completed.');
+            }
+            if (!extension_loaded('mbstring') || !extension_loaded('openssl')) {
+                throw new RuntimeException('Required PHP extensions are missing.');
+            }
             $pdo = db();
             $driver = db_driver();
             foreach (install_ddl($driver) as $sql) {
                 $pdo->exec($sql);
             }
             require_once APP_ROOT . '/lib/ai.php';
-            if (!chat_schema_ready()) throw new RuntimeException('Assistant schema unavailable.');
+            if (!chat_schema_ready()) {
+                throw new RuntimeException('Assistant schema unavailable.');
+            }
 
             $adminCount = (int) $pdo->query('SELECT COUNT(*) FROM admins')->fetchColumn();
             if ($adminCount > 0) {
@@ -200,7 +460,7 @@ if (!$alreadyInstalled && is_post()) {
             } else {
                 $settingsCount = (int) $pdo->query('SELECT COUNT(*) FROM settings')->fetchColumn();
                 if ($settingsCount === 0) {
-                    install_seed_settings();
+                    install_seed_settings($overrides);
                 }
 
                 $servicesCount = (int) $pdo->query('SELECT COUNT(*) FROM services')->fetchColumn();
@@ -218,9 +478,10 @@ if (!$alreadyInstalled && is_post()) {
                 $ins = $pdo->prepare('INSERT INTO admins (username, password_hash) VALUES (?, ?)');
                 $ins->execute([$username, password_hash($password, PASSWORD_DEFAULT)]);
 
-                if (!is_dir(dirname($lockFile))) {
-                    @mkdir(dirname($lockFile), 0775, true);
+                if (!empty($CONFIG['base_url'])) {
+                    install_update_seo_domain((string) $CONFIG['base_url']);
                 }
+
                 $locked = @file_put_contents($lockFile, json_encode([
                     'installed_at' => date('c'),
                     'driver'       => $driver,
@@ -234,75 +495,173 @@ if (!$alreadyInstalled && is_post()) {
             }
         } catch (Throwable $e) {
             app_log('error', 'installation failed', ['error' => $e->getMessage()]);
-            $errors[] = 'نصب ناموفق بود. تنظیمات اتصال، افزونه‌های PHP و مجوز نوشتن storage را بررسی کنید.';
+            $errors[] = 'نصب ناموفق بود: ' . $e->getMessage();
         } finally {
-            if (is_resource($installGuard)) { flock($installGuard, LOCK_UN); fclose($installGuard); }
+            if (is_resource($installGuard)) {
+                flock($installGuard, LOCK_UN);
+                fclose($installGuard);
+            }
         }
     }
 }
 
 $phpOk = version_compare(PHP_VERSION, '8.1.0', '>=');
 $pdoDrivers = class_exists('PDO') ? PDO::getAvailableDrivers() : [];
-$driver = APP_CONFIGURED ? ($CONFIG['driver'] ?? '') : '';
-$driverOk = $driver === 'sqlite' ? in_array('sqlite', $pdoDrivers, true) : in_array('mysql', $pdoDrivers, true);
+$hasMysql = in_array('mysql', $pdoDrivers, true);
+$hasSqlite = in_array('sqlite', $pdoDrivers, true);
+$configExists = APP_CONFIGURED || is_file($configPath);
+$configuredDriver = $configExists ? ($CONFIG['driver'] ?? '') : '';
+$driverOk = $configExists
+    ? ($configuredDriver === 'sqlite' ? $hasSqlite : $hasMysql)
+    : ($hasMysql || $hasSqlite);
 $extOk = extension_loaded('mbstring') && extension_loaded('json') && extension_loaded('openssl');
-$storageOk = is_dir(APP_ROOT . '/storage') && is_writable(APP_ROOT . '/storage');
-$installedNow = $alreadyInstalled || $done;
+$storageWritable = is_dir($storageDir) ? is_writable($storageDir) : is_writable(APP_ROOT);
+$rootWritable = is_writable(APP_ROOT);
+$canRunInstall = $phpOk && $driverOk && $extOk && $storageWritable;
+$installedNow = ($alreadyInstalled || $done) && !$errors;
+$selectedDriver = (string) ($_POST['driver'] ?? ($hasMysql ? 'mysql' : 'sqlite'));
 ?><!DOCTYPE html>
 <html lang="fa" dir="rtl">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>نصب کلینیک دکتر باقری</title>
+<title>نصب سایت کلینیک دندانپزشکی</title>
 <meta name="robots" content="noindex,nofollow">
 <link rel="stylesheet" href="assets/css/admin.css">
+<style>
+.install-sec{margin:18px 0 10px;padding-top:14px;border-top:1px solid var(--gray);font-size:15px;font-weight:900;color:var(--ink)}
+.ltr{direction:ltr;text-align:left}
+.btn-row{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+.code-box{width:100%;min-height:190px;font-family:Consolas,monospace;font-size:12px;direction:ltr;text-align:left;background:#f4f6f7;border:1.5px solid var(--gray);border-radius:11px;padding:10px 12px;color:var(--ink)}
+</style>
 </head>
 <body>
 <div class="install-wrap">
   <div class="install-card">
-    <div class="brand"><span class="mark">🦷</span><span>نصب کلینیک دندانپزشکی دکتر باقری</span></div>
+    <div class="brand"><span class="mark">🦷</span><span>راه‌انداز سیستم نوبت‌دهی کلینیک دندانپزشکی</span></div>
 
-    <?php if ($installedNow): ?>
+    <?php if ($selfDeleted): ?>
+      <h1>فایل نصب با موفقیت حذف شد</h1>
+      <div class="alert info">نصب کامل و امن شد. اکنون می‌توانید وارد پنل مدیریت شوید یا سایت را ببینید.</div>
+      <div class="btn-row">
+        <a class="abtn primary" href="admin/login.php">ورود به پنل مدیریت</a>
+        <a class="abtn" href="index.php">مشاهده سایت</a>
+      </div>
+
+    <?php elseif ($installedNow): ?>
       <h1><?= $done ? 'نصب با موفقیت انجام شد' : 'نصب قبلاً انجام شده است' ?></h1>
       <?php if ($done): ?>
-        <div class="alert info">مدیر ساخته شد. اکنون وارد پنل شوید و اطلاعات تماس، ساعت کاری و موقعیت را تکمیل کنید.</div>
+        <div class="alert info">پیکربندی، جدول‌های پایگاه داده، خدمات اولیه و حساب مدیر با موفقیت ساخته شدند. برای امنیت، فایل <span class="mono" style="padding:2px 6px">install.php</span> را از سرور حذف کنید.</div>
       <?php else: ?>
-        <div class="alert">این نصب قبلاً کامل شده و فایل قفل وجود دارد. برای امنیت، فایل <span class="mono">public_html/install.php</span> را از سرور حذف کنید.</div>
+        <div class="alert">این نصب قبلاً کامل شده و قفل نصب فعال است. برای امنیت، فایل <span class="mono" style="padding:2px 6px">public_html/install.php</span> را حذف کنید.</div>
       <?php endif; ?>
-      <?php if ($alreadyInstalled && !$done): ?>
-        <p><a class="abtn primary" href="admin/login.php">ورود به پنل مدیریت</a></p>
-      <?php else: ?>
-        <p><a class="abtn primary" href="admin/login.php">ورود به پنل مدیریت</a></p>
-        <p class="hint">یادآوری: فایل <span class="mono">install.php</span> را از سرور حذف کنید.</p>
-      <?php endif; ?>
+
+      <div class="btn-row">
+        <a class="abtn primary" href="admin/login.php">ورود به پنل مدیریت</a>
+        <a class="abtn" href="index.php">مشاهده سایت</a>
+        <form method="post" style="margin:0" onsubmit="return confirm('فایل install.php برای همیشه از هاست حذف شود؟')">
+          <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
+          <input type="hidden" name="action" value="self_delete">
+          <button class="abtn danger" type="submit">حذف خودکار install.php</button>
+        </form>
+      </div>
       <?php foreach ($errors as $error): ?><div class="alert"><?= e($error) ?></div><?php endforeach; ?>
+
     <?php else: ?>
-      <h1>نصب یک‌مرحله‌ای</h1>
-      <p class="sub">جدول‌ها ساخته می‌شوند، تنظیمات و خدمات از <span class="mono">content/clinic.json</span> خوانده می‌شوند و اولین مدیر ساخته می‌شود.</p>
+      <h1>نصب خودکار (بدون تنظیم دستی فایل‌ها)</h1>
+      <p class="sub">مشخصات پایگاه داده، کلینیک و مدیر را وارد کنید تا <span class="mono" style="padding:1px 6px">config.php</span> و جدول‌ها به‌صورت خودکار ساخته شوند.</p>
 
       <ul class="checklist">
-        <li><span>PHP 8.1+</span><span class="<?= $phpOk ? 'ok' : 'bad' ?>"><?= e(PHP_VERSION) ?></span></li>
-        <li><span>افزونه PDO / درایور <?= e($driver ?: '—') ?></span><span class="<?= $driverOk && APP_CONFIGURED ? 'ok' : 'bad' ?>"><?= $driverOk && APP_CONFIGURED ? 'آماده' : 'بررسی شود' ?></span></li>
-        <li><span>mbstring / json / openssl</span><span class="<?= $extOk ? 'ok' : 'bad' ?>"><?= $extOk ? 'فعال' : 'ناقص' ?></span></li>
-        <li><span>پوشه storage قابل نوشتن</span><span class="<?= $storageOk ? 'ok' : 'bad' ?>"><?= $storageOk ? 'بله' : 'نه' ?></span></li>
-        <li><span>فایل config.php</span><span class="<?= APP_CONFIGURED ? 'ok' : 'bad' ?>"><?= APP_CONFIGURED ? 'پیدا شد' : 'وجود ندارد' ?></span></li>
+        <li><span>نسخه PHP 8.1+</span><span class="<?= $phpOk ? 'ok' : 'bad' ?>"><?= e(PHP_VERSION) ?></span></li>
+        <li><span>درایورهای PDO (<?= e(implode(' / ', array_filter([$hasMysql ? 'MySQL' : '', $hasSqlite ? 'SQLite' : ''])) ?: 'هیچ‌کدام') ?>)</span><span class="<?= $driverOk ? 'ok' : 'bad' ?>"><?= $driverOk ? 'آماده' : 'نیاز به بررسی' ?></span></li>
+        <li><span>افزونه‌های mbstring / json / openssl</span><span class="<?= $extOk ? 'ok' : 'bad' ?>"><?= $extOk ? 'فعال' : 'ناقص' ?></span></li>
+        <li><span>پوشه storage قابل نوشتن</span><span class="<?= $storageWritable ? 'ok' : 'bad' ?>"><?= $storageWritable ? 'بله' : 'نه' ?></span></li>
+        <li>
+          <span>فایل تنظیمات (config.php)</span>
+          <?php if ($configExists): ?>
+            <span class="ok">پیدا شد (آماده استفاده)</span>
+          <?php elseif ($rootWritable): ?>
+            <span class="ok">آماده ساخت خودکار</span>
+          <?php else: ?>
+            <span class="bad">پوشه بالادست قابل نوشتن نیست (کپی دستی در مرحله آخر)</span>
+          <?php endif; ?>
+        </li>
       </ul>
 
-      <?php if (!APP_CONFIGURED): ?>
-        <div class="alert">ابتدا <span class="mono">config.sample.php</span> را به <span class="mono">config.php</span> کپی کنید (یک پوشه بالاتر از public_html) و اطلاعات پایگاه داده را وارد کنید.</div>
-      <?php endif; ?>
       <?php foreach ($errors as $error): ?><div class="alert"><?= e($error) ?></div><?php endforeach; ?>
 
-      <?php if ($phpOk && $driverOk && $extOk && $storageOk && APP_CONFIGURED): ?>
+      <?php if ($generatedConfigPreview !== ''): ?>
+        <div class="field">
+          <span>محتوای تولیدشده برای config.php (در مسیر یک پوشه بالاتر از public_html ذخیره کنید):</span>
+          <textarea class="code-box" readonly onclick="this.select()"><?= e($generatedConfigPreview) ?></textarea>
+        </div>
+      <?php endif; ?>
+
+      <?php if ($canRunInstall): ?>
       <form method="post" autocomplete="off">
         <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
-        <label class="field"><span>نام کاربری مدیر</span><input name="username" required value="<?= e($_POST['username'] ?? 'admin') ?>" placeholder="admin" maxlength="30"></label>
-        <label class="field"><span>رمز عبور (حداقل ۸ کاراکتر)</span><input type="password" name="password" required minlength="8" autocomplete="new-password"></label>
-        <label class="field"><span>تکرار رمز عبور</span><input type="password" name="password_confirm" required minlength="8" autocomplete="new-password"></label>
-        <button class="abtn primary" type="submit" style="width:100%;min-height:48px">ساخت جدول‌ها و مدیر</button>
+
+        <?php if (!$configExists): ?>
+          <div class="install-sec">۱. اتصال به پایگاه داده</div>
+          <label class="field">
+            <span>نوع پایگاه داده</span>
+            <select name="driver" id="inst-driver">
+              <?php if ($hasMysql): ?><option value="mysql" <?= $selectedDriver === 'mysql' ? 'selected' : '' ?>>MySQL / MariaDB (هاست اشتراکی cPanel / DirectAdmin)</option><?php endif; ?>
+              <?php if ($hasSqlite): ?><option value="sqlite" <?= $selectedDriver === 'sqlite' ? 'selected' : '' ?>>SQLite (بدون نیاز به ساخت دیتابیس جدا — تست / سبک)</option><?php endif; ?>
+            </select>
+          </label>
+
+          <div id="mysql-fields">
+            <div class="grid2">
+              <label class="field"><span>هاست دیتابیس</span><input class="ltr" name="db_host" value="<?= e($_POST['db_host'] ?? 'localhost') ?>" placeholder="localhost"></label>
+              <label class="field"><span>پورت</span><input class="ltr" name="db_port" value="<?= e($_POST['db_port'] ?? '3306') ?>" placeholder="3306"></label>
+            </div>
+            <div class="grid2">
+              <label class="field"><span>نام پایگاه داده (DB Name)</span><input class="ltr" name="db_name" value="<?= e($_POST['db_name'] ?? '') ?>" placeholder="cpaneluser_bagheri"></label>
+              <label class="field"><span>نام کاربری دیتابیس (DB User)</span><input class="ltr" name="db_user" value="<?= e($_POST['db_user'] ?? '') ?>" placeholder="cpaneluser_bagheri"></label>
+            </div>
+            <label class="field"><span>رمز عبور دیتابیس</span><input class="ltr" type="password" name="db_pass" value="" autocomplete="new-password" placeholder="رمز دیتابیس ساخته‌شده در هاست"></label>
+          </div>
+
+          <label class="field">
+            <span>نشانی نهایی سایت (URL)</span>
+            <input class="ltr" name="base_url" required value="<?= e($_POST['base_url'] ?? $detectedBaseUrl) ?>" placeholder="https://bagheri-clinic.ir">
+            <span class="hint">به‌صورت خودکار از دامنه فعلی تشخیص داده شد؛ در صورت نیاز اصلاح کنید.</span>
+          </label>
+        <?php endif; ?>
+
+        <div class="install-sec"><?= $configExists ? '۱' : '۲' ?>. اطلاعات کلینیک</div>
+        <div class="grid2">
+          <label class="field"><span>نام کلینیک</span><input name="name_fa" required value="<?= e($_POST['name_fa'] ?? ($clinicDefaults['name_fa'] ?? 'کلینیک دندانپزشکی دکتر رضا باقری')) ?>"></label>
+          <label class="field"><span>نام پزشک</span><input name="doctor_name" required value="<?= e($_POST['doctor_name'] ?? ($clinicDefaults['doctor_fa'] ?? 'دکتر رضا باقری')) ?>"></label>
+        </div>
+        <div class="grid2">
+          <label class="field"><span>تخصص / زیرعنوان</span><input name="specialty_fa" value="<?= e($_POST['specialty_fa'] ?? ($clinicDefaults['specialty_fa'] ?? '')) ?>"></label>
+          <label class="field"><span>تلفن تماس (اختیاری)</span><input class="ltr" name="phone1" value="<?= e($_POST['phone1'] ?? ($clinicDefaults['phone1'] ?? '')) ?>" placeholder="02144200000"></label>
+        </div>
+        <label class="field"><span>نشانی کلینیک (بعداً از پنل هم قابل ویرایش است)</span><input name="address_fa" value="<?= e($_POST['address_fa'] ?? ($clinicDefaults['address_fa'] ?? '')) ?>"></label>
+
+        <div class="install-sec"><?= $configExists ? '۲' : '۳' ?>. ساخت حساب مدیر</div>
+        <label class="field"><span>نام کاربری مدیر</span><input class="ltr" name="username" required value="<?= e($_POST['username'] ?? 'admin') ?>" placeholder="admin" maxlength="30"></label>
+        <div class="grid2">
+          <label class="field"><span>رمز عبور (حداقل ۸ کاراکتر)</span><input class="ltr" type="password" name="password" required minlength="8" autocomplete="new-password"></label>
+          <label class="field"><span>تکرار رمز عبور</span><input class="ltr" type="password" name="password_confirm" required minlength="8" autocomplete="new-password"></label>
+        </div>
+
+        <button class="abtn primary" type="submit" style="width:100%;min-height:48px;margin-top:6px">پیکربندی خودکار و نصب نهایی</button>
       </form>
+      <script>
+      (function(){
+        var sel = document.getElementById('inst-driver');
+        var box = document.getElementById('mysql-fields');
+        if (!sel || !box) return;
+        function sync(){ box.style.display = sel.value === 'mysql' ? '' : 'none'; }
+        sel.addEventListener('change', sync);
+        sync();
+      })();
+      </script>
       <?php else: ?>
-        <div class="alert">تا رفع موارد بالا، نصب غیرفعال است.</div>
+        <div class="alert">تا رفع موارد قرمز در فهرست بالا، نصب غیرفعال است.</div>
       <?php endif; ?>
     <?php endif; ?>
   </div>

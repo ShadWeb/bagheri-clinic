@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
 require __DIR__ . '/_core/bootstrap.php';
+$installLockFile = ($CONFIG['storage_path'] ?? (APP_ROOT . '/storage')) . '/installed.lock';
+if (!APP_CONFIGURED && is_file(__DIR__ . '/install.php') && !is_file($installLockFile)) {
+    redirect('install.php');
+}
 require_once APP_ROOT . '/lib/ai.php';
 
 $name        = (string) setting('name_fa', 'کلینیک دندانپزشکی دکتر رضا باقری');
@@ -27,6 +31,9 @@ $canonical      = base_url('/');
 $ogImage        = base_url('assets/img/img-05.webp');
 $maxDays        = max(1, (int) setting('max_days_ahead', 30));
 $yearFa         = fa_digits(today_jalali()[0]);
+$otpEnabled     = otp_is_enabled();
+$otpRequired    = otp_is_required();
+$patientSession = $otpEnabled ? otp_patient() : null;
 
 // Services: DB first, content/clinic.json as fallback.
 $services = [];
@@ -156,6 +163,9 @@ if ($instagram !== '') {
       <?php else: ?>
         <span class="tel" title="شماره در انتظار تأیید"><svg class="i"><use href="#i-phone"/></svg><span dir="ltr"><?= e($phoneDisplay) ?></span></span>
       <?php endif; ?>
+      <?php if ($otpEnabled): ?>
+      <button type="button" class="btn ghost nav-patient" id="patient-btn" style="padding:10px 16px"><?= $patientSession ? 'نوبت‌های من (' . e(fa_digits($patientSession['mobile'])) . ')' : 'ورود بیمار' ?></button>
+      <?php endif; ?>
       <a href="#booking" class="btn" style="padding:11px 24px">رزرو نوبت</a>
       <button class="menu-btn" id="mb" aria-label="منو" aria-expanded="false"><svg class="i"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
     </div>
@@ -200,10 +210,36 @@ if ($instagram !== '') {
           <li><svg class="i"><use href="#i-check"/></svg> تأیید نهایی توسط کلینیک</li>
         </ul>
       </div>
-      <form class="book-form real-booking" id="bf" novalidate data-max-days="<?= $maxDays ?>" data-today="<?= date('Y-m-d') ?>">
+      <form class="book-form real-booking" id="bf" novalidate data-max-days="<?= $maxDays ?>" data-today="<?= date('Y-m-d') ?>" data-otp-enabled="<?= $otpEnabled ? '1' : '0' ?>" data-otp-required="<?= $otpRequired ? '1' : '0' ?>" data-patient-mobile="<?= e($patientSession['mobile'] ?? '') ?>" data-patient-name="<?= e($patientSession['name'] ?? '') ?>">
+        <?php if ($otpEnabled): ?>
+        <div class="otp-box<?= $patientSession ? ' verified' : '' ?>" id="otp-box">
+          <div class="otp-head">
+            <b>تأیید شماره موبایل (ورود با کد پیامکی)</b>
+            <span class="otp-pill" id="otp-pill"><?= $patientSession ? 'تأییدشده ✓' : ($otpRequired ? 'الزامی برای ثبت نوبت' : 'ورود سریع') ?></span>
+          </div>
+          <div id="otp-step-auth"<?= $patientSession ? ' hidden' : '' ?>>
+            <div class="otp-row">
+              <input type="tel" id="otp-phone" inputmode="numeric" maxlength="14" placeholder="شماره موبایل (۰۹...)" aria-label="شماره موبایل برای ارسال کد">
+              <button type="button" class="btn" id="otp-send">ارسال کد</button>
+            </div>
+            <div class="otp-row" id="otp-code-row" hidden>
+              <input type="text" id="otp-code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="کد تأیید پیامکی" aria-label="کد تأیید پیامکی">
+              <button type="button" class="btn" id="otp-verify">تأیید و ورود</button>
+            </div>
+            <span class="otp-timer" id="otp-timer" hidden></span>
+          </div>
+          <div class="otp-done" id="otp-step-done"<?= $patientSession ? '' : ' hidden' ?>>
+            <span>شماره تأییدشده: <b id="otp-verified-mobile" dir="ltr"><?= $patientSession ? e(fa_digits($patientSession['mobile'])) : '' ?></b></span>
+            <div class="otp-done-actions">
+              <button type="button" class="btn ghost" id="otp-my-appts">نوبت‌های من</button>
+              <button type="button" class="btn ghost" id="otp-logout">تغییر شماره</button>
+            </div>
+          </div>
+        </div>
+        <?php endif; ?>
         <div class="bk-grid">
-          <label class="field"><svg class="i"><use href="#i-user"/></svg><input name="name" id="bk-name" required placeholder="نام و نام خانوادگی" aria-label="نام و نام خانوادگی" autocomplete="name" maxlength="80"></label>
-          <label class="field"><svg class="i"><use href="#i-phone"/></svg><input name="phone" id="bk-phone" required type="tel" inputmode="numeric" placeholder="شماره موبایل (۰۹...)" aria-label="شماره موبایل" autocomplete="tel" maxlength="14"></label>
+          <label class="field"><svg class="i"><use href="#i-user"/></svg><input name="name" id="bk-name" required placeholder="نام و نام خانوادگی" aria-label="نام و نام خانوادگی" autocomplete="name" maxlength="80" value="<?= e($patientSession['name'] ?? '') ?>"></label>
+          <label class="field"><svg class="i"><use href="#i-phone"/></svg><input name="phone" id="bk-phone" required type="tel" inputmode="numeric" placeholder="شماره موبایل (۰۹...)" aria-label="شماره موبایل" autocomplete="tel" maxlength="14" value="<?= e($patientSession['mobile'] ?? '') ?>"<?= ($patientSession && $otpRequired) ? ' readonly class="verified-input"' : '' ?>></label>
           <label class="field"><svg class="i"><use href="#i-tooth"/></svg>
             <select name="service_id" id="bk-service" required aria-label="نوع خدمت">
               <option value="">نوع خدمت</option>
@@ -408,9 +444,9 @@ if ($instagram !== '') {
       </div>
       <p class="loc-note"><?= $hasCoords ? 'برای بارگذاری نقشه روی دکمه بزنید؛ نقشه فقط پس از کلیک بارگذاری می‌شود.' : 'مختصات دقیق پس از تأیید کلینیک فعال می‌شود. تا آن زمان از لینک‌های جستجو استفاده کنید.' ?></p>
     </div>
-    <div class="loc-map rv d1" id="loc-map" data-lat="<?= $hasCoords ? e((string) $lat) : '' ?>" data-lng="<?= $hasCoords ? e((string) $lng) : '' ?>">
+    <div class="loc-map rv d1" id="loc-map" data-lat="<?= $hasCoords ? e((string) $lat) : '' ?>" data-lng="<?= $hasCoords ? e((string) $lng) : '' ?>" data-title="<?= e($name) ?>" data-address="<?= e($addressPending ? 'نشانی در انتظار تأیید' : $address) ?>">
       <img src="assets/img/map-placeholder.svg" width="800" height="600" loading="lazy" alt="نقشه نمادین موقعیت کلینیک">
-      <span class="map-badge"><?= $hasCoords ? 'نقشه را بارگذاری کنید' : 'موقعیت دقیق در انتظار تأیید' ?></span>
+      <span class="map-badge"><?= $hasCoords ? 'در حال آماده‌سازی نقشه…' : 'موقعیت دقیق در انتظار تأیید' ?></span>
     </div>
   </div>
 </section>
@@ -471,6 +507,37 @@ if ($instagram !== '') {
 
 <div class="lb" id="lb" role="dialog" aria-modal="true" aria-label="نمایش تصویر" tabindex="-1"><button type="button" class="lb-close" aria-label="بستن تصویر">×</button><img alt="نمایش تصویر"></div>
 <div class="toast" id="ts" role="status" aria-live="polite">درخواست شما ثبت شد؛ به‌زودی با شما تماس می‌گیریم.</div>
+
+<?php if ($otpEnabled): ?>
+<dialog id="patient-modal" class="patient-dialog" aria-labelledby="patient-modal-title">
+  <div class="patient-head">
+    <h2 id="patient-modal-title">حساب بیمار و نوبت‌های من</h2>
+    <button type="button" class="patient-close" id="patient-close" aria-label="بستن">×</button>
+  </div>
+  <div class="patient-body">
+    <div id="pm-auth"<?= $patientSession ? ' hidden' : '' ?>>
+      <p style="font-size:13.5px;margin-bottom:10px">برای مشاهده نوبت‌های خود یا رزرو سریع نوبت مشاوره، شماره موبایل خود را وارد و کد پیامکی را تأیید کنید.</p>
+      <div class="otp-row">
+        <input type="tel" id="pm-phone" inputmode="numeric" maxlength="14" placeholder="شماره موبایل (۰۹...)" aria-label="شماره موبایل">
+        <button type="button" class="btn" id="pm-send">ارسال کد</button>
+      </div>
+      <div class="otp-row" id="pm-code-row" hidden>
+        <input type="text" id="pm-code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="کد تأیید پیامکی" aria-label="کد تأیید">
+        <button type="button" class="btn" id="pm-verify">ورود</button>
+      </div>
+      <span class="otp-timer" id="pm-timer" hidden></span>
+    </div>
+    <div id="pm-panel"<?= $patientSession ? '' : ' hidden' ?>>
+      <p style="font-size:13.5px;margin-bottom:8px">واردشده با شماره: <b id="pm-mobile" dir="ltr"><?= $patientSession ? e(fa_digits($patientSession['mobile'])) : '' ?></b></p>
+      <div class="appt-list" id="pm-list"><p style="font-size:13px">در حال بارگذاری نوبت‌ها…</p></div>
+      <div class="otp-done-actions" style="margin-top:12px">
+        <a href="#booking" class="btn" id="pm-go-book">رزرو نوبت جدید</a>
+        <button type="button" class="btn ghost" id="pm-logout">خروج از حساب</button>
+      </div>
+    </div>
+  </div>
+</dialog>
+<?php endif; ?>
 
 <?php if (ai_available()): ?>
 <button class="chat-launch" id="chat-launch" type="button" aria-haspopup="dialog" aria-label="گفت‌وگو با دستیار کلینیک" data-csrf="<?= e(csrf_token()) ?>" data-store-text="<?= setting_bool('ai_store_chat_text') ? '1' : '0' ?>"><svg class="i" aria-hidden="true"><use href="#i-chat"/></svg><span>دستیار کلینیک</span></button>

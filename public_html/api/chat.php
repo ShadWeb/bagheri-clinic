@@ -29,6 +29,13 @@ if ($operation === 'confirm') {
     if (!is_array($proposal) || !hash_equals((string) $proposal['token'], $token) || $proposal['expires'] < time()) {
         json_out(['ok' => false, 'error' => 'کارت منقضی شده است. پیشنهاد تازه‌ای بگیرید.'], 409);
     }
+    if (otp_is_required()) {
+        $patient = otp_patient();
+        $proposalPhone = normalize_phone((string) ($proposal['data']['phone'] ?? ''));
+        if (!$patient || $patient['mobile'] !== $proposalPhone) {
+            json_out(['ok' => false, 'otp_required' => true, 'error' => 'برای ثبت نهایی نوبت، ابتدا شماره موبایل خود را در فرم سایت با کد پیامکی تأیید کنید.'], 401);
+        }
+    }
     // Only the immutable session snapshot is booked. Never accept patient
     // fields or appointment IDs from the confirmation request or model.
     $result = create_appointment($proposal['data'], 'chat');

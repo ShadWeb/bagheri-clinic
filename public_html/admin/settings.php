@@ -165,7 +165,7 @@ if (is_post()) {
                 foreach ($new as $key => $value) {
                     setting_set($key, (string) $value);
                 }
-                foreach (['address_pending', 'hours_pending', 'council_code_verified', 'show_council_code'] as $flag) {
+                foreach (['address_pending', 'hours_pending', 'council_code_verified', 'show_council_code', 'otp_required'] as $flag) {
                     setting_set($flag, !empty($_POST[$flag]) ? '1' : '0');
                 }
                 setting_set('weekly_hours', json_encode($weeklyOut, JSON_UNESCAPED_UNICODE));
@@ -272,14 +272,119 @@ admin_flash();
   </div>
 
   <div class="card">
-    <h2>موقعیت روی نقشه</h2>
+    <h2>موقعیت روی نقشه (انتخاب با Leaflet)</h2>
     <div class="grid2">
-      <label class="field"><span>عرض جغرافیایی (lat)</span><input name="lat" dir="ltr" inputmode="decimal" placeholder="35.7218454" value="<?= e($val('lat')) ?>"></label>
-      <label class="field"><span>طول جغرافیایی (lng)</span><input name="lng" dir="ltr" inputmode="decimal" placeholder="51.3426007" value="<?= e($val('lng')) ?>"></label>
+      <label class="field"><span>عرض جغرافیایی (lat)</span><input name="lat" id="adm-lat" dir="ltr" inputmode="decimal" placeholder="35.7218454" value="<?= e($val('lat')) ?>"></label>
+      <label class="field"><span>طول جغرافیایی (lng)</span><input name="lng" id="adm-lng" dir="ltr" inputmode="decimal" placeholder="51.3426007" value="<?= e($val('lng')) ?>"></label>
     </div>
-    <label class="field"><span>عبارت جستجوی نقشه</span><input name="map_query" maxlength="190" value="<?= e($val('map_query')) ?>"><span class="hint">اگر مختصات خالی باشد، دکمه‌های گوگل‌مپ/نشان/بلد از این عبارت استفاده می‌کنند.</span></label>
-    <div class="alert info">تا زمانی که مختصات وارد نشود، دکمه «نمایش نقشه» در سایت غیرفعال است و فقط لینک جستجو نمایش داده می‌شود.</div>
+    <div class="adm-map-tools">
+      <input type="text" id="adm-map-q" placeholder="جستجوی محله یا خیابان روی نقشه (مثلاً: تهران ستارخان)" aria-label="جستجوی موقعیت روی نقشه">
+      <button class="abtn" type="button" id="adm-map-search">جستجو روی نقشه</button>
+      <button class="abtn danger" type="button" id="adm-map-clear">پاک کردن پین</button>
+    </div>
+    <div id="adm-map" class="adm-map-box" aria-label="نقشه انتخاب موقعیت کلینیک"></div>
+    <p class="hint" id="adm-map-status">برای تعیین موقعیت، روی نقشه کلیک کنید یا پین را بکشید؛ مختصات به‌صورت خودکار پر می‌شوند.</p>
+    <label class="field" style="margin-top:12px"><span>عبارت جستجوی نقشه</span><input name="map_query" maxlength="190" value="<?= e($val('map_query')) ?>"><span class="hint">اگر مختصات خالی باشد، دکمه‌های گوگل‌مپ/نشان/بلد از این عبارت استفاده می‌کنند.</span></label>
+    <div class="alert info">تا زمانی که مختصات وارد نشود، نقشه در صفحه اصلی نمایش داده نمی‌شود و فقط لینک جستجو فعال است.</div>
   </div>
+  <link rel="stylesheet" href="../assets/vendor/leaflet/leaflet.css">
+  <script src="../assets/vendor/leaflet/leaflet.js" defer></script>
+  <script>
+  window.addEventListener('DOMContentLoaded', function () {
+    var box = document.getElementById('adm-map');
+    var latInput = document.getElementById('adm-lat');
+    var lngInput = document.getElementById('adm-lng');
+    var searchInput = document.getElementById('adm-map-q');
+    var searchBtn = document.getElementById('adm-map-search');
+    var clearBtn = document.getElementById('adm-map-clear');
+    var statusEl = document.getElementById('adm-map-status');
+    if (!box || !latInput || !lngInput || !window.L) return;
+
+    L.Icon.Default.imagePath = '../assets/vendor/leaflet/images/';
+    var curLat = parseFloat(latInput.value);
+    var curLng = parseFloat(lngInput.value);
+    var hasPin = Number.isFinite(curLat) && Number.isFinite(curLng);
+    var map = L.map(box).setView(hasPin ? [curLat, curLng] : [35.6892, 51.3890], hasPin ? 16 : 12);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '© OpenStreetMap'
+    }).addTo(map);
+
+    var marker = null;
+    function setPin(lat, lng, pan) {
+      var fLat = Number(lat).toFixed(6);
+      var fLng = Number(lng).toFixed(6);
+      latInput.value = fLat;
+      lngInput.value = fLng;
+      if (!marker) {
+        marker = L.marker([lat, lng], { draggable: true }).addTo(map);
+        marker.on('dragend', function () {
+          var p = marker.getLatLng();
+          latInput.value = p.lat.toFixed(6);
+          lngInput.value = p.lng.toFixed(6);
+        });
+      } else {
+        marker.setLatLng([lat, lng]);
+      }
+      if (pan) map.setView([lat, lng], Math.max(map.getZoom(), 15));
+    }
+
+    if (hasPin) setPin(curLat, curLng, false);
+
+    map.on('click', function (e) {
+      setPin(e.latlng.lat, e.latlng.lng, false);
+    });
+
+    function syncFromInputs() {
+      var la = parseFloat(latInput.value);
+      var ln = parseFloat(lngInput.value);
+      if (Number.isFinite(la) && Number.isFinite(ln) && la >= -90 && la <= 90 && ln >= -180 && ln <= 180) {
+        setPin(la, ln, true);
+      }
+    }
+    latInput.addEventListener('change', syncFromInputs);
+    lngInput.addEventListener('change', syncFromInputs);
+
+    if (clearBtn) {
+      clearBtn.addEventListener('click', function () {
+        latInput.value = '';
+        lngInput.value = '';
+        if (marker) { map.removeLayer(marker); marker = null; }
+      });
+    }
+
+    if (searchBtn && searchInput) {
+      var runSearch = function () {
+        var q = searchInput.value.trim();
+        if (!q) return;
+        searchBtn.disabled = true;
+        if (statusEl) statusEl.textContent = 'در حال جستجو روی نقشه…';
+        fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&q=' + encodeURIComponent(q), {
+          headers: { Accept: 'application/json' }
+        }).then(function (r) { return r.json(); }).then(function (items) {
+          if (Array.isArray(items) && items.length > 0) {
+            var la = parseFloat(items[0].lat);
+            var ln = parseFloat(items[0].lon);
+            if (Number.isFinite(la) && Number.isFinite(ln)) {
+              setPin(la, ln, true);
+              if (statusEl) statusEl.textContent = 'پین روی نتیجه قرار گرفت؛ برای تنظیم دقیق‌تر می‌توانید پین را بکشید.';
+              return;
+            }
+          }
+          if (statusEl) statusEl.textContent = 'نتیجه‌ای پیدا نشد؛ می‌توانید مستقیم روی نقشه کلیک کنید.';
+        }).catch(function () {
+          if (statusEl) statusEl.textContent = 'جستجو انجام نشد؛ می‌توانید مستقیم روی نقشه کلیک کنید.';
+        }).finally(function () {
+          searchBtn.disabled = false;
+        });
+      };
+      searchBtn.addEventListener('click', runSearch);
+      searchInput.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); runSearch(); }
+      });
+    }
+  });
+  </script>
 
   <div class="card">
     <h2>ساعت کاری هفتگی</h2>
@@ -308,6 +413,7 @@ admin_flash();
       <label class="field"><span>پایان استراحت</span><input type="time" name="break_end" value="<?= e($val('break_end')) ?>"></label>
       <label class="field"><span>حداکثر روز آینده برای رزرو</span><input type="number" name="max_days_ahead" min="1" max="180" value="<?= e($val('max_days_ahead', '30')) ?>"></label>
     </div>
+    <label class="checkline" style="margin-top:8px"><input type="checkbox" name="otp_required" value="1" <?= $boolVal('otp_required', true) ? 'checked' : '' ?>> تأیید پیامکی شماره موبایل بیمار (OTP) پیش از ثبت نوبت الزامی باشد<?= otp_is_enabled() ? '' : ' (سرویس OTP در config.php غیرفعال است)' ?></label>
   </div>
 
   <div class="card">

@@ -103,6 +103,10 @@ tbody tr:hover{background:#fbfcfc}
 .jalali-grid button{font:inherit;border:0;background:var(--accent-s);min-height:40px;cursor:pointer;border-radius:6px;color:var(--ink)}
 .jalali-grid .friday{color:#923535;background:#fff0f0}
 .quick-filters{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;align-items:center}
+.adm-map-box{height:320px;width:100%;border:1.5px solid var(--gray);border-radius:14px;overflow:hidden;background:var(--accent-s);margin-top:10px;z-index:1}
+.adm-map-box .leaflet-container{font-family:'Vazirmatn',Tahoma,sans-serif}
+.adm-map-tools{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0 10px}
+.adm-map-tools input{flex:1;min-width:190px;border:1.5px solid var(--gray);background:var(--bg);border-radius:10px;min-height:40px;padding:7px 12px;font:500 13px 'Vazirmatn';color:var(--ink)}
 :focus-visible{outline:3px solid var(--accent-d);outline-offset:3px}
 .abtn.primary,.adm-nav a.on{background:var(--accent-d);border-color:var(--accent-d)}
 .adm-brand,.adm-brand span{min-width:0;white-space:normal}.adm-container,.card{min-width:0;overflow-wrap:anywhere}

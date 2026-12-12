@@ -29,6 +29,19 @@ if (!is_string($input['website'] ?? '') || trim($input['website'] ?? '') !== '')
     json_out(['ok' => true, 'spam' => true, 'appointment' => null]);
 }
 
+if (otp_is_required()) {
+    $patient = otp_patient();
+    $phone = normalize_phone(is_string($input['phone'] ?? null) ? $input['phone'] : '');
+    if (!$patient || $phone === '' || $patient['mobile'] !== $phone) {
+        json_out([
+            'ok'           => false,
+            'otp_required' => true,
+            'errors'       => ['phone' => 'ابتدا شماره موبایل خود را با کد پیامکی تأیید کنید.'],
+            'error'        => 'ابتدا شماره موبایل خود را با کد پیامکی تأیید کنید.',
+        ], 401);
+    }
+}
+
 $result = create_appointment($input, 'online', 'pending', false);
 if (!$result['ok']) {
     json_out([

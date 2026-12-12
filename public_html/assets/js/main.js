@@ -127,21 +127,75 @@
     }, { passive: true });
   }
 
-  // Click-to-load map (no heavy iframe on first paint)
-  const map = $('#loc-map');
+  // Interactive Leaflet map (lazy-loaded when scrolled into view or clicked)
+  const mapEl = $('#loc-map');
   const mapLoad = $('#map-load');
-  if (map && mapLoad) {
-    mapLoad.addEventListener('click', () => {
-      const lat = Number(map.dataset.lat);
-      const lng = Number(map.dataset.lng);
-      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
-      const d = 0.004;
-      const bbox = [lng - d, lat - d * 0.7, lng + d, lat + d * 0.7].map((n) => n.toFixed(5)).join(',');
-      const src = 'https://www.openstreetmap.org/export/embed.html?bbox=' + encodeURIComponent(bbox) + '&layer=mapnik&marker=' + encodeURIComponent(lat + ',' + lng);
-      map.innerHTML = '<iframe src="' + src + '" title="نقشه موقعیت کلینیک" loading="lazy" referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe>';
-      mapLoad.disabled = true;
-      mapLoad.textContent = 'نقشه بارگذاری شد';
-    });
+  if (mapEl && mapEl.dataset.lat !== '' && mapEl.dataset.lng !== '') {
+    const lat = Number(mapEl.dataset.lat);
+    const lng = Number(mapEl.dataset.lng);
+    if (Number.isFinite(lat) && Number.isFinite(lng)) {
+      let leafletPromise = null;
+      let mapInstance = null;
+      let markerInstance = null;
+
+      const ensureLeaflet = () => {
+        if (window.L) return Promise.resolve(window.L);
+        if (leafletPromise) return leafletPromise;
+        leafletPromise = new Promise((resolve, reject) => {
+          const css = document.createElement('link');
+          css.rel = 'stylesheet';
+          css.href = 'assets/vendor/leaflet/leaflet.css';
+          document.head.append(css);
+          const script = document.createElement('script');
+          script.src = 'assets/vendor/leaflet/leaflet.js';
+          script.onload = () => resolve(window.L);
+          script.onerror = () => reject(new Error('Leaflet load failed'));
+          document.head.append(script);
+        });
+        return leafletPromise;
+      };
+
+      const initLeafletMap = () => ensureLeaflet().then((L) => {
+        if (mapInstance) {
+          mapInstance.setView([lat, lng], 16, { animate: !reduced });
+          if (markerInstance) markerInstance.openPopup();
+          return;
+        }
+        L.Icon.Default.imagePath = 'assets/vendor/leaflet/images/';
+        mapEl.innerHTML = '';
+        mapInstance = L.map(mapEl, { scrollWheelZoom: false }).setView([lat, lng], 16);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          maxZoom: 19,
+          attribution: '© OpenStreetMap'
+        }).addTo(mapInstance);
+
+        const popupNode = document.createElement('div');
+        const strong = document.createElement('strong');
+        strong.textContent = mapEl.dataset.title || 'کلینیک دندانپزشکی';
+        popupNode.append(strong);
+        if (mapEl.dataset.address) {
+          popupNode.append(document.createElement('br'));
+          popupNode.append(document.createTextNode(mapEl.dataset.address));
+        }
+
+        markerInstance = L.marker([lat, lng]).addTo(mapInstance).bindPopup(popupNode).openPopup();
+        if (mapLoad) mapLoad.textContent = 'تمرکز روی مطب';
+      }).catch(() => {
+        const badge = $('.map-badge', mapEl);
+        if (badge) badge.textContent = 'نقشه بارگذاری نشد؛ از دکمه‌های مسیریابی استفاده کنید.';
+      });
+
+      if (mapLoad) mapLoad.addEventListener('click', initLeafletMap);
+      if ('IntersectionObserver' in window) {
+        const mapObserver = new IntersectionObserver((entries) => {
+          if (entries.some((entry) => entry.isIntersecting)) {
+            mapObserver.disconnect();
+            initLeafletMap();
+          }
+        }, { rootMargin: '250px' });
+        mapObserver.observe(mapEl);
+      }
+    }
   }
 
   // Smooth close for mobile bar links (native smooth scroll already enabled)

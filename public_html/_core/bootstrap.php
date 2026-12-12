@@ -53,6 +53,7 @@ require_once __DIR__ . '/db.php';
 require_once __DIR__ . '/settings.php';
 require_once APP_ROOT . '/lib/jalali.php';
 require_once __DIR__ . '/booking.php';
+require_once __DIR__ . '/otp.php';
 require_once __DIR__ . '/auth.php';
 
 // Shared hosts must never expose stack traces or config paths on public API
