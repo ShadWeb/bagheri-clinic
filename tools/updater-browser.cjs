@@ -45,6 +45,17 @@ const check = (label, condition) => { if (!condition) throw Error('FAIL update b
     await new Promise((resolve, reject) => { holder.stdout.once('data', resolve); holder.once('error', reject); });
     try {
       check('maintenance prevents public booking requests during updates', (await page.request.get(base + '/')).status() === 503);
+      const visitor = await browser.newContext({viewport:{width:390,height:844}});
+      const maintenancePage = await visitor.newPage();
+      await maintenancePage.goto(base + '/');
+      check('maintenance page mobile design', await maintenancePage.locator('h1').textContent() === 'در حال به‌روزرسانی سایت هستیم' && !await maintenancePage.evaluate(()=>document.documentElement.scrollWidth > innerWidth));
+      await maintenancePage.screenshot({path:path.join(root,'storage/maintenance-mobile.png')});
+      await maintenancePage.goto(base + '/admin/login.php');
+      check('fresh login available in maintenance', await maintenancePage.locator('[name=password]').count() === 1);
+      await maintenancePage.locator('[name=username]').fill('admin'); await maintenancePage.locator('[name=password]').fill(process.env.E2E_ADMIN_PASS);
+      await Promise.all([maintenancePage.waitForURL('**/admin/updates.php'),maintenancePage.locator('button[type=submit]').click()]);
+      check('maintenance login redirects to recovery', maintenancePage.url().endsWith('/admin/updates.php'));
+      await visitor.close();
       const status = await page.request.get(base + '/admin/updates.php?action=status&id=' + failedJob.id);
       check('authenticated progress remains accessible during maintenance', status.status() === 200 && (await status.json()).ok);
     } finally { const exited = new Promise(resolve => holder.once('exit', resolve)); holder.stdin.end('\n'); await exited; }
@@ -56,6 +67,8 @@ const check = (label, condition) => { if (!condition) throw Error('FAIL update b
     await page.screenshot({ path: path.join(root, 'storage/update-rollback.png') });
     const good = await upload('good');
     check('corrected release can be staged after rollback', good.state === 'staged');
+    await page.reload();
+    check('reload restores staged package', await page.locator('#update-preview').isVisible());
     const goodResponse = page.waitForResponse(r => r.url() === base + '/admin/updates.php' && r.request().method() === 'POST');
     await page.locator('#update-apply').click();
     const success = await (await goodResponse).json();
@@ -66,6 +79,10 @@ const check = (label, condition) => { if (!condition) throw Error('FAIL update b
     await page.screenshot({ path: path.join(root, 'storage/system-update-success.png') });
     await page.reload();
     const history = await page.locator('details').allTextContents();
+    const report = await page.request.get(base + '/admin/updates.php?action=diagnostics&id=' + good.id);
+    const diagnostic = await report.json();
+    check('diagnostic download includes file completion and resource limits', diagnostic.events.some(e=>e.event==='file_completed') && diagnostic.events.some(e=>e.event==='apply_started' && e.context.memory_limit));
+    check('reload restores completed progress', (await page.locator('#update-state').textContent()).includes('100%'));
     check('update history survives reload with rollback and success logs', history.some(text => text.includes('completed')) && history.some(text => text.includes('rolled_back')));
     await page.setViewportSize({ width: 390, height: 844 });
     check('System Updates retains mobile admin layout', !await page.evaluate(() => document.documentElement.scrollWidth > innerWidth));

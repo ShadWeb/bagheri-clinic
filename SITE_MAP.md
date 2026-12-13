@@ -37,6 +37,7 @@
 | `/admin/settings.php` | اطلاعات کلینیک، تماس/نقشه، ساعت کاری، تعطیلی، شیوهٔ رزرو ساعت یا روز با تماس منشی، بازهٔ رزرو و SEO |
 | `/admin/ai.php` | فعال‌سازی، نشانی API، ورود کلید رمزگذاری‌شده، مدل، مصرف و آزمایش اتصال GapGPT/OpenAI-compatible |
 | `/admin/updates.php` | دریافت ZIP امضاشده، بررسی، اعمال و بازیابی به‌روزرسانی |
+| `/admin/updates.php?action=diagnostics&id=...` | دانلود گزارش فنی آپدیت فقط برای مدیر؛ بدون اطلاعات بیمار و پشتیبان |
 | `/admin/password.php` | تغییر رمز مدیر |
 | `/admin/logout.php` | خروج با POST و CSRF |
 

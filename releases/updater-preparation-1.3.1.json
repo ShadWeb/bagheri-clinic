@@ -1,0 +1,12 @@
+{
+    "version": "1.3.1",
+    "purpose": "File Manager preparation before signed upgrade; extract above public_html",
+    "files": {
+        "lib/update.php": "3d2f3e245d224b332a84599fbe748e7ed97e24f83a8ecf0005ad241a392a94b3",
+        "lib/maintenance.php": "143ed17f44219ebb0af4374a9c53df55fda3dc5014d289f0f80b74e451abafa5",
+        "public_html/admin/login.php": "a5224091fcbfea9b92ba5c7f9f0133b1fd56e45a2f4fbfc87d0e22ed00b90663",
+        "public_html/admin/updates.php": "a623d5b441335d159a2d26ff9c26c3704df9ec0cd0ba2cb4660c93472be4b327",
+        "public_html/assets/js/updates.js": "8289ffa5d45ea72b6b0b8be5d510ab30f13fd17e2d786d981ab09a1b3fdec944",
+        "public_html/assets/css/admin.css": "fa692dd572e88222bafdd6aaadbef01afb26cd6cfcb8e29ed0d36ff4ef262796"
+    }
+}

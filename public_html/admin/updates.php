@@ -10,6 +10,21 @@ if (!update_recovery_admin()) require_admin();
 $isAction = is_post() || isset($_GET['action']);
 try {
     update_recover();
+    if (($_GET['action'] ?? '') === 'diagnostics') {
+        $diagnosticJob = update_job(is_string($_GET['id'] ?? null) ? $_GET['id'] : '');
+        $diagnostics = update_job_dir($diagnosticJob['id']) . '/diagnostics.jsonl';
+        header('Content-Type: application/json; charset=utf-8');
+        header('Content-Disposition: attachment; filename="update-' . $diagnosticJob['id'] . '.json"');
+        header('Cache-Control: no-store');
+        $events = [];
+        if (is_file($diagnostics)) {
+            foreach (file($diagnostics, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [] as $line) {
+                $event = json_decode($line, true); if (is_array($event)) $events[] = $event;
+            }
+        }
+        echo json_encode(['job' => update_public_job($diagnosticJob), 'events' => $events], JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR);
+        exit;
+    }
     if (($_GET['action'] ?? '') === 'status') {
         json_out(['ok' => true, 'job' => update_public_job(update_job(is_string($_GET['id'] ?? null) ? $_GET['id'] : ''))]);
     }
@@ -67,11 +82,20 @@ admin_head('به‌روزرسانی سیستم', 'updates.php');
   </form>
   <div id="update-feedback" class="flash info" role="status" aria-live="polite" hidden></div>
   <div id="update-preview" hidden><p id="update-version-summary"></p><button class="abtn primary" type="button" id="update-apply">تهیه پشتیبان و اعمال به‌روزرسانی</button></div>
-  <div id="update-status" hidden><label for="update-progress">پیشرفت به‌روزرسانی</label><progress id="update-progress" max="100" value="0" style="width:100%"></progress><p id="update-state" role="status" aria-live="polite"></p><ol id="update-logs" aria-live="polite"></ol></div>
+  <div id="update-status" class="update-console" hidden>
+    <div class="update-console-head"><h2>وضعیت نصب</h2><span id="update-elapsed"></span></div>
+    <label for="update-progress">پیشرفت مراحل نصب</label><progress id="update-progress" max="100" value="0"></progress>
+    <p id="update-state" role="status" aria-live="polite"></p><p id="update-detail" class="hint"></p>
+    <ol id="update-steps" class="update-steps"><li data-step="backing_up">پشتیبان‌گیری</li><li data-step="applying">نصب فایل‌ها</li><li data-step="migrating">پایگاه داده</li><li data-step="verifying">بررسی نهایی</li></ol>
+    <div class="actions"><button type="button" class="abtn" id="update-refresh">بررسی وضعیت و بازیابی</button><a class="abtn" id="update-report" href="#">دانلود گزارش تشخیصی</a></div>
+    <p class="hint">درصد نشان‌دهندهٔ مراحل انجام‌شده است؛ زمان باقی‌مانده تخمینی نیست. اگر ارتباط قطع شود، از دکمهٔ بررسی وضعیت استفاده کنید.</p>
+    <details><summary>گزارش مراحل</summary><ol id="update-logs"></ol></details>
+  </div>
 </div>
 <div class="card"><h2>سوابق و پشتیبان‌ها</h2>
 <?php if (!$jobs): ?><p class="empty">هنوز بسته‌ای بارگذاری نشده است.</p><?php endif; ?>
-<?php foreach (array_slice($jobs, 0, 15) as $job): ?><details><summary><?= e($job['created_at']) ?> · <?= e($job['version']) ?> · <?= e($job['state']) ?></summary><p class="hint">شناسهٔ پشتیبان خصوصی: <span dir="ltr"><?= e($job['id']) ?></span></p><ul><?php foreach ($job['logs'] as $log): ?><li><?= e($log['message']) ?></li><?php endforeach; ?></ul></details><?php endforeach; ?>
+<?php foreach (array_slice($jobs, 0, 15) as $job): ?><details><summary><?= e($job['created_at']) ?> · <?= e($job['version']) ?> · <?= e($job['state']) ?></summary><p class="hint">شناسهٔ پشتیبان خصوصی: <span dir="ltr"><?= e($job['id']) ?></span></p><?php if (!empty($job['error'])): ?><p class="flash error"><?= e($job['error']) ?></p><?php endif; ?><a class="abtn sm" href="?action=diagnostics&amp;id=<?= e($job['id']) ?>">دانلود گزارش تشخیصی</a><ul><?php foreach ($job['logs'] as $log): ?><li><?= e($log['message']) ?></li><?php endforeach; ?></ul></details><?php endforeach; ?>
 </div>
-<script src="../assets/js/updates.js" defer></script>
+<script type="application/json" id="update-initial"><?= json_encode($jobs[0] ?? null, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_UNESCAPED_UNICODE) ?></script>
+<script src="../assets/js/updates.js?v=<?= e(APP_VERSION) ?>" defer></script>
 <?php admin_foot(); ?>

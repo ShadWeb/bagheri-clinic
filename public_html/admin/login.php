@@ -1,9 +1,10 @@
 <?php
 declare(strict_types=1);
 require __DIR__ . '/../_core/bootstrap.php';
+$loginDestination = is_file(app_update_storage() . '/update-maintenance.json') ? 'updates.php' : 'index.php';
 
 if (admin_logged_in()) {
-    redirect('index.php');
+    redirect($loginDestination);
 }
 
 $error = '';
@@ -19,7 +20,7 @@ if (is_post()) {
         if ($username === '' || $password === '') {
             $error = 'نام کاربری و رمز عبور را وارد کنید.';
         } elseif (admin_authenticate($username, $password)) {
-            redirect('index.php');
+            redirect($loginDestination);
         } else {
             $error = 'نام کاربری یا رمز عبور درست نیست.';
             $throttled = admin_login_throttled($username);
@@ -46,6 +47,7 @@ if (is_post()) {
     <div class="brand"><span class="mark">🦷</span><span>پنل مدیریت کلینیک</span></div>
     <h1>ورود مدیر</h1>
     <p class="sub">برای مدیریت نوبت‌ها و تنظیمات وارد شوید.</p>
+    <?php if ($loginDestination === 'updates.php'): ?><div class="flash info">سایت در حالت نگهداری است. پس از ورود، وضعیت آپدیت و بازیابی بررسی می‌شود.</div><?php endif; ?>
 
     <?php if ($error !== ''): ?><div class="flash error" role="alert"><?= e($error) ?></div><?php endif; ?>
 

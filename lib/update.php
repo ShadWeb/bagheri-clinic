@@ -59,7 +59,22 @@ function update_job_dir(string $id): string
 
 function update_save(array $job): void
 {
+    $job['updated_at'] = date('c');
     update_atomic(update_job_dir($job['id']) . '/job.json', json_encode($job, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
+}
+
+/** Private diagnostics contain release paths and resource limits, never config or patient data. */
+function update_event(array &$job, string $event, array $context = []): void
+{
+    $job['updated_at'] = date('c');
+    $entry = ['at' => $job['updated_at'], 'event' => $event, 'context' => $context];
+    $path = update_job_dir($job['id']) . '/diagnostics.jsonl';
+    $line = json_encode($entry, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR) . "\n";
+    if (@file_put_contents($path, $line, FILE_APPEND | LOCK_EX) !== strlen($line)) {
+        error_log('Clinic updater: could not persist diagnostics for job ' . $job['id']);
+        return; // Diagnostic storage must never prevent rollback from its journal.
+    }
+    @chmod($path, 0600);
 }
 
 function update_job(string $id): array
@@ -75,12 +90,13 @@ function update_progress(array &$job, string $state, int $progress, string $mess
 {
     $job['state'] = $state; $job['progress'] = $progress;
     $job['logs'][] = ['at' => date('c'), 'message' => $message];
+    update_event($job, $state);
     update_save($job);
 }
 
 function update_public_job(array $job): array
 {
-    return array_intersect_key($job, array_flip(['id', 'state', 'progress', 'version', 'from_version', 'logs', 'error', 'created_at']));
+    return array_intersect_key($job, array_flip(['id', 'state', 'progress', 'version', 'from_version', 'logs', 'error', 'created_at', 'updated_at', 'current_file', 'files_done', 'files_total']));
 }
 
 function update_valid_path(string $path): bool
@@ -422,6 +438,8 @@ function update_recover(): void
         $active = json_decode((string) file_get_contents($marker), true, 8, JSON_THROW_ON_ERROR);
         $job = update_job($active['id']);
         if (!in_array($job['state'], ['completed', 'rolled_back'], true)) {
+            $job['error'] ??= 'اجرای قبلی آپدیت ناتمام مانده است؛ علت قطع پردازش در لاگ PHP هاست بررسی شود.';
+            update_event($job, 'interrupted_recovery', ['last_file' => $job['current_file'] ?? end($job['written']), 'previous_state' => $job['state']]);
             if (!empty($job['mutating'])) update_restore($job);
             else update_progress($job, 'failed', 100, 'به‌روزرسانی پیش از تغییر سایت متوقف شد؛ نسخهٔ قبلی فعال است.');
         }
@@ -441,6 +459,21 @@ function update_apply(string $id): array
         // applied this job while this request was starting.
         $job = update_job($id);
         if ($job['state'] !== 'staged') throw new RuntimeException('Update is not ready to apply.');
+        $diagnosticActive = true;
+        $reserve = str_repeat('x', 262144);
+        register_shutdown_function(static function () use (&$job, &$diagnosticActive, &$reserve): void {
+            $reserve = null;
+            if (!$diagnosticActive) return;
+            $last = error_get_last();
+            try {
+                $job['error'] = 'پردازش آپدیت پیش از پایان متوقف شد. گزارش تشخیصی را بررسی کنید.';
+                $message = (string) ($last['message'] ?? '');
+                $reason = str_contains($message, 'Allowed memory size') ? 'memory_limit' : (str_contains($message, 'Maximum execution time') ? 'execution_timeout' : 'unexpected_shutdown');
+                update_event($job, 'process_shutdown', ['reason' => $reason, 'php_error_type' => $last['type'] ?? null, 'file' => isset($last['file']) ? basename($last['file']) : null, 'line' => $last['line'] ?? null, 'last_file' => $job['current_file'] ?? null, 'peak_memory' => memory_get_peak_usage(true)]);
+                update_save($job);
+            } catch (Throwable $ignored) { error_log('Clinic updater: could not persist shutdown diagnostics.'); }
+        });
+        update_event($job, 'apply_started', ['php' => PHP_VERSION, 'sapi' => PHP_SAPI, 'memory_limit' => ini_get('memory_limit'), 'max_execution_time' => ini_get('max_execution_time'), 'free_bytes' => disk_free_space(app_update_storage())]);
         $directory = update_job_dir($id);
         if (is_file($marker)) throw new RuntimeException('An interrupted update must be recovered first.');
         $manifest = update_verify_archive($directory . '/release.zip');
@@ -477,8 +510,10 @@ function update_apply(string $id): array
         update_progress($job, 'backed_up', 40, 'پشتیبان فایل‌ها و پایگاه داده ذخیره و بررسی شد.');
         $job['mutating'] = true;
         $job['created_dirs'] = [];
+        $job['files_total'] = count($plan); $job['files_done'] = 0;
         update_progress($job, 'applying', 45, 'فایل‌های نسخهٔ امضاشده در حال جایگزینی هستند.');
         foreach ($plan as $path) {
+            $job['current_file'] = $path;
             $target = update_target($path);
             $missing = []; $parent = dirname($path);
             while ($parent !== '.' && !is_dir(update_target($parent))) { $missing[] = $parent; $parent = dirname($parent); }
@@ -489,8 +524,13 @@ function update_apply(string $id): array
                 if (!mkdir(update_target($relative), str_starts_with($relative, 'public_html/') ? 0755 : 0750)) throw new RuntimeException('Application directory could not be created.');
             }
             $job['written'][] = $path; update_save($job);
+            update_event($job, 'file_started', ['path' => $path]);
             update_atomic($target, update_read($directory . '/stage/' . $path), $modes[$path]);
             if (function_exists('opcache_invalidate')) @opcache_invalidate($target, true);
+            $job['files_done']++;
+            $job['progress'] = 45 + (int) floor(29 * $job['files_done'] / $job['files_total']);
+            update_event($job, 'file_completed', ['path' => $path]);
+            update_save($job);
         }
         update_progress($job, 'migrating', 75, 'مهاجرت‌های پایگاه داده در حال اجرا هستند.');
         app_migrate(db(), db_driver(), $manifest['migrations']);
@@ -505,6 +545,7 @@ function update_apply(string $id): array
     } catch (Throwable $e) {
         if (!isset($job) || ($job['state'] !== 'staged' && !$ownsMaintenance)) throw $e;
         $job['error'] = $e->getMessage();
+        try { update_event($job, 'apply_error', ['type' => get_class($e), 'last_file' => $job['current_file'] ?? null]); } catch (Throwable $ignored) { }
         if (!empty($job['mutating'])) {
             try { update_restore($job); }
             catch (Throwable $restoreError) {
@@ -515,6 +556,7 @@ function update_apply(string $id): array
         } else update_progress($job, 'failed', 100, 'به‌روزرسانی پیش از تغییر سایت متوقف شد.');
         app_log('error', 'system update failed', ['type' => get_class($e), 'job' => $id]);
     } finally {
+        $diagnosticActive = false;
         if ($ownsMaintenance && $leaveMaintenance && is_file($marker)) @unlink($marker);
         flock($guard, LOCK_UN); fclose($guard);
     }

@@ -135,6 +135,9 @@ try {
     update_check('rollback restores service after maintenance', !is_file(APP_ROOT . '/storage/update-maintenance.json'));
     $good = update_apply(update_stage($valid, 1)['id']);
     update_check('valid signed release applies and advances version', $good['state'] === 'completed' && update_current_version() === '1.1.0');
+    $diagnostics = file_get_contents(update_job_dir($good['id']) . '/diagnostics.jsonl');
+    update_check('diagnostics record resources and file completion without patient data', str_contains($diagnostics, 'memory_limit') && str_contains($diagnostics, 'file_completed') && !str_contains($diagnostics, 'patient data'));
+    update_check('completed progress counts installed files', $good['files_done'] === $good['files_total'] && !empty($good['updated_at']));
     clearstatcache();
     update_check('new and replaced public files remain readable by Apache', PHP_OS_FAMILY === 'Windows' || ((fileperms(APP_ROOT . '/public_html/new-directory/nested/added.php') & 0777) === 0644 && (fileperms(APP_ROOT . '/public_html/test-code.php') & 0777) === 0644));
     $completedState = file_get_contents(update_job_dir($good['id']) . '/job.json');
