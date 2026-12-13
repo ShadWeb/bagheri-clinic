@@ -269,7 +269,7 @@ if ($instagram !== '') {
         <label class="note-field"><span class="sr-only">توضیح اختیاری</span><textarea name="note" id="bk-note" maxlength="500" rows="2" placeholder="توضیح اختیاری (مثلاً درد یا سابقه درمان)" aria-label="توضیح اختیاری"></textarea></label>
         <div class="hp" aria-hidden="true"><label>وب‌سایت<input type="text" name="website" tabindex="-1" autocomplete="off"></label></div>
         <input type="hidden" name="csrf" id="bk-csrf" value="<?= e(csrf_token()) ?>">
-        <button class="btn bk-submit" type="submit" id="bk-submit">ثبت نوبت</button>
+        <button class="btn bk-submit" type="submit" id="bk-submit"><?= booking_day_only() ? 'ثبت درخواست و تماس منشی' : 'ثبت درخواست نوبت' ?></button>
         <p class="form-note">نوبت شما پس از تأیید کلینیک قطعی می‌شود. اطلاعات فقط برای هماهنگی نوبت استفاده می‌شود.</p>
       </form>
       <div class="bk-success" id="bk-success" hidden aria-live="polite">

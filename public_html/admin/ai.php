@@ -54,6 +54,7 @@ try {
 admin_head('دستیار کلینیک', 'ai.php');
 ?>
 <div class="page-head"><div><h1>دستیار کلینیک</h1><p><?= e(fa_date(date('Y-m-d'), true)) ?> · <?= e(fa_digits($usage['requests'])) ?> گفت‌وگو / <?= e(fa_digits($usage['tokens'])) ?> توکن امروز</p></div></div>
+<div class="flash info">این اتصال برای دستیار بیماران و دستیار اپراتور در میز کار استفاده می‌شود. سهمیهٔ روزانه بین هر دو مشترک است. دستیار اپراتور راهنما پیشنهاد می‌کند؛ ثبت و تغییر نوبت از فرم مربوط و با تأیید شما انجام می‌شود.</div>
 <?php if ($result): ?><div role="status" class="flash <?= $success ? 'success' : 'error' ?>"><?= e($result) ?></div><?php endif; ?>
 <div class="card"><h2>وضعیت اتصال</h2><p><?= ai_is_configured() ? 'دستیار پیکربندی شده است.' : 'دستیار فعال یا پیکربندی نشده است؛ فرم رزرو معمولی در دسترس است.' ?></p><p class="hint">اتصال GapGPT و سایر سرویس‌های سازگار با OpenAI پشتیبانی می‌شود. کلید ذخیره‌شده در فرم نمایش داده نمی‌شود.</p>
 <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="test"><button class="abtn" type="submit">آزمایش اتصال دستیار</button></form></div>

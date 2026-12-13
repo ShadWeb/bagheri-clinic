@@ -8,6 +8,24 @@ $errors = [];
 $old = [];
 $today = (new DateTimeImmutable('today', clinic_tz()))->format('Y-m-d');
 
+// This authenticated endpoint uses admin date rules and the shared slot engine.
+if (!is_post() && ($_GET['action'] ?? '') === 'slots') {
+    header('Content-Type: application/json; charset=utf-8');
+    header('Cache-Control: no-store');
+    $date = jalali_string_to_gregorian(is_string($_GET['date_fa'] ?? null) ? $_GET['date_fa'] : '');
+    $serviceId = (int) ($_GET['service_id'] ?? 0);
+    $stmt = db()->prepare('SELECT duration_min FROM services WHERE id = ? AND is_active = 1');
+    $stmt->execute([$serviceId]);
+    $duration = $stmt->fetchColumn();
+    if (!$date || $duration === false) {
+        http_response_code(422);
+        echo json_encode(['ok'=>false, 'error'=>'ابتدا خدمت و تاریخ معتبر را انتخاب کنید.'], JSON_UNESCAPED_UNICODE);
+    } else {
+        echo json_encode(['ok'=>true, 'slots'=>slots_for_date($date, true, (int) $duration)], JSON_UNESCAPED_UNICODE);
+    }
+    exit;
+}
+
 /* ------------------------------------------------------------------ actions */
 if (is_post()) {
     admin_require_post();
@@ -108,6 +126,7 @@ $from = jalali_string_to_gregorian($fromFa) ?? en_digits(trim((string) ($_GET['f
 $to = jalali_string_to_gregorian($toFa) ?? en_digits(trim((string) ($_GET['to'] ?? '')));
 $q = normalize_text((string) ($_GET['q'] ?? ''), 60);
 $serviceFilter = (int) ($_GET['service'] ?? 0);
+$workFilter = in_array($_GET['work'] ?? '', ['calls', 'review'], true) ? $_GET['work'] : '';
 $page = max(1, (int) ($_GET['page'] ?? 1));
 $perPage = 25;
 
@@ -142,6 +161,10 @@ if (in_array($quick, ['today', 'tomorrow', 'week'], true)) {
 
 $where = [];
 $params = [];
+if ($workFilter !== '') {
+    $where[] = "a.status = 'pending'";
+    $where[] = $workFilter === 'calls' ? "a.slot_time >= '24:00'" : "a.slot_time < '24:00'";
+}
 if ($statusFilter !== '') {
     $where[] = 'a.status = ?';
     $params[] = $statusFilter;
@@ -194,11 +217,13 @@ try {
     $countStmt->execute($params);
     $totalRows = (int) $countStmt->fetchColumn();
 
+    $page = min($page, max(1, (int) ceil($totalRows / $perPage)));
     $offset = ($page - 1) * $perPage;
-    $sql = "SELECT a.*, s.title AS service_title
+    $sortSql = $workFilter !== '' ? 'a.slot_date ASC, a.slot_time ASC, a.id ASC' : 'a.slot_date DESC, a.slot_time DESC, a.id DESC';
+    $sql = "SELECT a.*, s.title AS service_title, COALESCE(s.duration_min, 30) AS duration_min
             FROM appointments a LEFT JOIN services s ON s.id = a.service_id
             WHERE $whereSql
-            ORDER BY a.slot_date DESC, a.slot_time DESC, a.id DESC
+            ORDER BY $sortSql
             LIMIT $perPage OFFSET $offset";
     $stmt = $pdo->prepare($sql);
     $stmt->execute($params);
@@ -214,8 +239,10 @@ $queryBase = array_filter([
     'to_fa'   => $toFa,
     'q'       => $q,
     'service' => $serviceFilter ?: '',
+    'work'    => $workFilter,
 ], static fn($v) => $v !== '' && $v !== 0);
 $returnQuery = 'appointments.php' . ($queryBase ? '?' . http_build_query($queryBase) : '');
+if ($page > 1) $returnQuery .= ($queryBase ? '&' : '?') . 'page=' . $page;
 $pageUrl = static function (int $target) use ($queryBase): string {
     $queryBase['page'] = $target;
     return 'appointments.php?' . http_build_query($queryBase);
@@ -233,13 +260,14 @@ if ($errors): ?>
 <div class="page-head">
   <div>
     <h1>نوبت‌ها</h1>
-    <p><?= e(fa_digits($totalRows)) ?> نوبت با فیلتر فعلی</p>
+    <p><?= e(fa_digits($totalRows)) ?> نوبت با فیلتر فعلی · <?= $workFilter === 'calls' ? 'با بیمار تماس بگیرید و ساعت آزاد را ثبت کنید.' : ($workFilter === 'review' ? 'درخواست‌ها را بررسی و تأیید کنید.' : 'ثبت، پیگیری و مدیریت مراجعهٔ بیماران') ?></p>
   </div>
-  <div class="actions"><a class="abtn" href="<?= e($returnQuery . ($queryBase ? '&' : '?') . 'export=csv') ?>">دریافت CSV</a><a class="abtn primary" href="#new">ثبت نوبت دستی</a></div>
+  <div class="actions"><a class="abtn" href="<?= e($returnQuery . (str_contains($returnQuery, '?') ? '&' : '?') . 'export=csv') ?>">دریافت CSV</a><a class="abtn primary" href="#new">ثبت نوبت دستی</a></div>
 </div>
 
 <div class="card">
   <form class="filter-form" method="get" action="appointments.php">
+    <?php if ($workFilter !== ''): ?><input type="hidden" name="work" value="<?= e($workFilter) ?>"><?php endif; ?>
     <label class="field"><span>وضعیت</span>
       <select name="status">
         <option value="">همه</option>
@@ -267,15 +295,17 @@ if ($errors): ?>
       <a class="abtn sm" href="appointments.php?quick=today">امروز</a>
       <a class="abtn sm" href="appointments.php?quick=tomorrow">فردا</a>
       <a class="abtn sm" href="appointments.php?quick=week">این هفته</a>
+      <a class="abtn sm <?= $workFilter === 'calls' ? 'primary' : '' ?>" href="appointments.php?work=calls">نیازمند تماس و تعیین ساعت</a>
+      <a class="abtn sm <?= $workFilter === 'review' ? 'primary' : '' ?>" href="appointments.php?work=review">نیازمند تأیید</a>
     </div>
 </div>
 
 <div class="card">
   <?php if (!$rows): ?>
-    <div class="empty">نوبتی با این فیلتر پیدا نشد.</div>
+    <div class="empty">نوبتی با این فیلتر پیدا نشد.<br><a class="abtn" href="appointments.php">نمایش همه نوبت‌ها</a> <a class="abtn primary" href="#new">ثبت نوبت دستی</a></div>
   <?php else: ?>
     <div class="table-wrap">
-      <table>
+      <table data-mobile-cards>
         <thead>
             <tr><th>#</th><th>تاریخ</th><th>ساعت</th><th>نام</th><th>موبایل</th><th>خدمت</th><th>وضعیت</th><th>منبع</th><th>ثبت</th><th>اقدام</th></tr>
         </thead>
@@ -287,7 +317,7 @@ if ($errors): ?>
             <td><?= e(appointment_public_summary($row)['time_fa']) ?></td>
             <td>
               <?= e($row['name']) ?>
-              <?php if (!empty($row['note'])): ?><br><small title="<?= e($row['note']) ?>">📝 <?= e(mb_substr((string) $row['note'], 0, 28, 'UTF-8')) ?><?= mb_strlen((string) $row['note'], 'UTF-8') > 28 ? '…' : '' ?></small><?php endif; ?>
+              <?php if (!empty($row['note'])): ?><details class="patient-note"><summary>یادداشت بیمار</summary><p><?= e($row['note']) ?></p></details><?php endif; ?>
             </td>
             <td dir="ltr"><a href="tel:<?= e($row['phone']) ?>"><?= e(fa_digits($row['phone'])) ?></a></td>
             <td><?= e($row['service_title'] ?? '—') ?></td>
@@ -297,10 +327,11 @@ if ($errors): ?>
             <td>
               <div class="actions">
                 <?php if (substr($row['slot_time'], 0, 5) === '24:00' && $row['status'] === 'pending'): ?>
-                <form method="post" class="field"><?= csrf_field() ?><input type="hidden" name="action" value="schedule"><input type="hidden" name="id" value="<?= (int) $row['id'] ?>"><input type="hidden" name="return" value="<?= e($returnQuery) ?>"><label>ساعت هماهنگ‌شده<input type="time" name="time" required></label><button class="abtn sm primary">ثبت ساعت و تأیید</button></form>
+                <?php $freeTimes = slots_for_date($row['slot_date'], true, (int) $row['duration_min']); ?>
+                <form method="post" class="field schedule-form"><?= csrf_field() ?><input type="hidden" name="action" value="schedule"><input type="hidden" name="id" value="<?= (int) $row['id'] ?>"><input type="hidden" name="return" value="<?= e($returnQuery) ?>"><label><span>پس از تماس، ساعت آزاد را انتخاب کنید</span><select name="time" required><option value="">انتخاب ساعت</option><?php foreach ($freeTimes as $freeTime): ?><option value="<?= e($freeTime) ?>"><?= e(fa_digits($freeTime)) ?></option><?php endforeach; ?></select></label><?php if (!$freeTimes): ?><p class="hint">ساعت آزادی وجود ندارد؛ ساعت کاری و تعطیلی این روز را در تنظیمات بررسی کنید.</p><?php endif; ?><button type="submit" class="abtn sm primary" <?= !$freeTimes ? 'disabled' : '' ?>>ثبت ساعت و تأیید</button></form>
                 <?php endif; ?>
-                <?php if (substr($row['slot_time'], 0, 5) !== '24:00' && $row['status'] !== 'confirmed' && $row['status'] !== 'done'): ?>
-                  <?php foreach (['confirmed' => 'تأیید', 'done' => 'انجام'] as $newStatus => $label): ?>
+                <?php if (substr($row['slot_time'], 0, 5) !== '24:00' && in_array($row['status'], ['pending', 'confirmed'], true)): ?>
+                  <?php foreach (($row['status'] === 'pending' ? ['confirmed' => 'تأیید'] : ['done' => 'انجام شد']) as $newStatus => $label): ?>
                   <form method="post" action="appointments.php">
                     <?= csrf_field() ?>
                     <input type="hidden" name="action" value="status">
@@ -359,8 +390,8 @@ if ($errors): ?>
 
 <div class="card" id="new">
   <h2>ثبت نوبت دستی (تلفنی یا حضوری)</h2>
-  <p class="hint">تاریخ را به شمسی انتخاب کنید؛ دادهٔ میلادی فقط در پایگاه داده ذخیره می‌شود. ساعت باید داخل ساعت کاری و آزاد باشد.</p>
-  <form method="post" action="appointments.php">
+  <p class="hint">خدمت و تاریخ را انتخاب کنید تا ساعت‌های آزاد نمایش داده شوند؛ سپس مشخصات بیمار را تکمیل و نوبت را ثبت کنید.</p>
+  <form method="post" action="appointments.php" data-admin-booking>
     <?= csrf_field() ?>
     <input type="hidden" name="action" value="create">
     <div class="grid3">
@@ -386,6 +417,7 @@ if ($errors): ?>
         </select>
       </label>
     </div>
+    <div class="admin-slot-picker" role="group" aria-label="ساعت‌های آزاد"><p data-slot-status role="status">برای دیدن ساعت‌های آزاد، خدمت و تاریخ را انتخاب کنید.</p><div class="actions" data-slot-options></div><button type="button" class="abtn sm" data-refresh-slots>به‌روزرسانی ساعت‌ها</button></div>
     <label class="field"><span>توضیح (اختیاری)</span><textarea name="note" maxlength="500" rows="2"><?= e($old['note'] ?? '') ?></textarea></label>
     <button class="abtn primary" type="submit">ثبت نوبت</button>
   </form>

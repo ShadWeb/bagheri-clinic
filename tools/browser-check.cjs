@@ -30,6 +30,7 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
       await page.locator('.chat-compose button').click();
       await page.waitForFunction(() => document.querySelector('.chat-typing').hidden);
       if (await page.locator('.chat-message.error').count()) throw Error('Chat Q&A failed in browser');
+      if (width === 390 || width === 1280) await page.screenshot({path:`storage/chat-1.3-${width}.png`,fullPage:false});
       await page.locator('.chat-close').click();
     }
   }

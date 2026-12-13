@@ -5,11 +5,15 @@ require __DIR__ . '/../_core/admin_layout.php';
 require_admin();
 
 $today = date('Y-m-d');
-$weekEnd = date('Y-m-d', strtotime($today . ' +7 days'));
+$weekEnd = date('Y-m-d', strtotime($today . ' +6 days'));
 
 $stats = ['today' => 0, 'pending' => 0, 'week' => 0, 'total' => 0];
 $todayList = [];
 $upcoming = [];
+$workList = [];
+$calls = 0;
+$reviews = 0;
+$queryFailed = false;
 try {
     $pdo = db();
     $stmt = $pdo->prepare("SELECT COUNT(*) FROM appointments WHERE slot_date = ? AND active_flag = 1 AND status <> 'cancelled'");
@@ -19,6 +23,11 @@ try {
     $stmt = $pdo->prepare("SELECT COUNT(*) FROM appointments WHERE status = 'pending' AND slot_date >= ?");
     $stmt->execute([$today]);
     $stats['pending'] = (int) $stmt->fetchColumn();
+    $stmt = $pdo->prepare("SELECT COUNT(*) FROM appointments WHERE status = 'pending' AND slot_time >= '24:00'");
+    $stmt->execute(); $calls = (int) $stmt->fetchColumn();
+    $reviews = (int) $pdo->query("SELECT COUNT(*) FROM appointments WHERE status='pending' AND slot_time < '24:00'")->fetchColumn();
+    $stmt = $pdo->prepare("SELECT a.*, s.title AS service_title FROM appointments a LEFT JOIN services s ON s.id=a.service_id WHERE a.status='pending' ORDER BY a.slot_date ASC, a.id ASC LIMIT 5");
+    $stmt->execute(); $workList = $stmt->fetchAll();
 
     $stmt = $pdo->prepare("SELECT COUNT(*) FROM appointments WHERE slot_date BETWEEN ? AND ? AND active_flag = 1 AND status <> 'cancelled'");
     $stmt->execute([$today, $weekEnd]);
@@ -42,6 +51,7 @@ try {
     $stmt->execute([$today]);
     $upcoming = $stmt->fetchAll();
 } catch (Throwable $e) {
+    $queryFailed = true;
     app_log('error', 'dashboard query failed', ['error' => $e->getMessage()]);
 }
 
@@ -50,8 +60,8 @@ admin_flash();
 ?>
 <div class="page-head">
   <div>
-    <h1>داشبورد</h1>
-    <p><?= e(fa_date($today, true)) ?></p>
+    <h1>میز کار امروز</h1>
+    <p><?= e(fa_date($today, true)) ?> · ابتدا درخواست‌های نیازمند پیگیری را بررسی کنید.</p>
   </div>
   <div class="actions">
     <a class="abtn" href="appointments.php">همه نوبت‌ها</a>
@@ -60,11 +70,24 @@ admin_flash();
 </div>
 
 <div class="stat-cards">
-  <div class="stat-card"><b><?= e(fa_digits($stats['today'])) ?></b><span>نوبت امروز</span></div>
-  <div class="stat-card"><b><?= e(fa_digits($stats['pending'])) ?></b><span>در انتظار تأیید</span><br><a href="appointments.php?status=pending">بررسی</a></div>
-  <div class="stat-card"><b><?= e(fa_digits($stats['week'])) ?></b><span>۷ روز آینده</span></div>
-  <div class="stat-card"><b><?= e(fa_digits($stats['total'])) ?></b><span>کل نوبت‌ها</span></div>
+  <a class="stat-card" href="appointments.php?quick=today"><span>نوبت امروز</span><b><?= e(fa_digits($stats['today'])) ?></b><small>مشاهده برنامهٔ امروز</small></a>
+  <a class="stat-card action-stat" href="appointments.php?work=calls"><span>نیازمند تماس</span><b><?= e(fa_digits($calls)) ?></b><small>در انتظار تعیین ساعت توسط منشی</small></a>
+  <a class="stat-card action-stat" href="appointments.php?work=review"><span>در انتظار تأیید</span><b><?= e(fa_digits($reviews)) ?></b><small>بررسی درخواست‌های دارای ساعت</small></a>
+  <a class="stat-card" href="appointments.php?from=<?= e($today) ?>&to=<?= e($weekEnd) ?>"><span>۷ روز آینده</span><b><?= e(fa_digits($stats['week'])) ?></b><small>مشاهده نوبت‌های پیش رو</small></a>
 </div>
+<?php if ($queryFailed): ?><div class="flash error" role="alert">خواندن نوبت‌ها کامل نشد؛ صفحه را تازه کنید. اگر خطا ادامه داشت اتصال پایگاه داده را بررسی کنید.</div><?php endif; ?>
+<div class="work-grid">
+<section class="card"><div class="section-head"><h2>درخواست‌های نیازمند پیگیری</h2><a href="appointments.php?status=pending">نمایش همه درخواست‌ها</a></div>
+<p class="hint">درخواست روز: تماس و تعیین ساعت. درخواست دارای ساعت: بررسی و تأیید.</p>
+<?php if (!$workList): ?><div class="empty">درخواست منتظر پیگیری ندارید؛ برنامهٔ امروز را در پایین ببینید.</div><?php endif; ?>
+<?php foreach ($workList as $item): $isCall = substr($item['slot_time'], 0, 5) === '24:00'; ?>
+<article class="work-item"><div class="work-item-head"><strong><?= e($item['name']) ?></strong><span class="badge pending"><?= $isCall ? 'نیازمند تماس' : 'نیازمند تأیید' ?></span></div><p><?= e(fa_date($item['slot_date'], true)) ?> · <?= e($item['service_title'] ?? '') ?><?= $isCall ? '' : ' · ' . e(fa_digits(substr($item['slot_time'], 0, 5))) ?></p>
+<?php if ($item['slot_date'] < $today): ?><p class="hint">تاریخ این درخواست گذشته است؛ وضعیت را پس از پیگیری مشخص کنید.</p><?php endif; ?>
+<div class="actions"><a class="abtn sm" href="tel:<?= e($item['phone']) ?>">تماس با بیمار</a><a class="abtn sm primary" href="appointments.php?q=<?= e(rawurlencode($item['phone'])) ?>"><?= $isCall ? 'انتخاب ساعت و تأیید' : 'بررسی و تأیید نوبت' ?></a><button type="button" class="abtn sm" data-operator-appointment="<?= (int) $item['id'] ?>">کمک دستیار</button></div></article>
+<?php endforeach; ?></section>
+<?php require __DIR__ . '/../_core/operator_widget.php'; ?>
+</div>
+<nav class="section-nav" aria-label="دسترسی‌های پرکاربرد"><a href="settings.php#booking-settings">ساعت کاری و شیوهٔ رزرو</a><a href="settings.php#dayoff">ثبت تعطیلی</a><a href="content.php">متن‌ها و تصاویر سایت</a><a href="services.php">مدیریت خدمات</a></nav>
 
 <div class="card">
   <h2>نوبت‌های امروز</h2>
@@ -72,7 +95,7 @@ admin_flash();
     <div class="empty">امروز نوبتی ثبت نشده است.</div>
   <?php else: ?>
     <div class="table-wrap">
-      <table>
+      <table data-mobile-cards>
         <thead><tr><th>ساعت</th><th>نام</th><th>موبایل</th><th>خدمت</th><th>وضعیت</th><th>اقدام</th></tr></thead>
         <tbody>
         <?php foreach ($todayList as $row): ?>
@@ -84,14 +107,14 @@ admin_flash();
             <td><?= admin_status_badge((string) $row['status']) ?></td>
             <td>
               <div class="actions">
-                <?php if ($row['status'] !== 'confirmed' && substr($row['slot_time'], 0, 5) !== '24:00'): ?>
+                <?php if ($row['status'] === 'pending' && substr($row['slot_time'], 0, 5) !== '24:00'): ?>
                 <form method="post" action="appointments.php">
                   <?= csrf_field() ?>
                   <input type="hidden" name="action" value="status"><input type="hidden" name="id" value="<?= (int) $row['id'] ?>"><input type="hidden" name="status" value="confirmed"><input type="hidden" name="return" value="index.php">
                   <button class="abtn sm primary" type="submit">تأیید</button>
                 </form>
                 <?php endif; ?>
-                <?php if ($row['status'] !== 'done' && substr($row['slot_time'], 0, 5) !== '24:00'): ?>
+                <?php if ($row['status'] === 'confirmed' && substr($row['slot_time'], 0, 5) !== '24:00'): ?>
                 <form method="post" action="appointments.php">
                   <?= csrf_field() ?>
                   <input type="hidden" name="action" value="status"><input type="hidden" name="id" value="<?= (int) $row['id'] ?>"><input type="hidden" name="status" value="done"><input type="hidden" name="return" value="index.php">
@@ -116,7 +139,7 @@ admin_flash();
     <div class="empty">نوبت آینده‌ای ثبت نشده است.</div>
   <?php else: ?>
     <div class="table-wrap">
-      <table>
+      <table data-mobile-cards>
         <thead><tr><th>تاریخ</th><th>ساعت</th><th>نام</th><th>خدمت</th><th>وضعیت</th></tr></thead>
         <tbody>
         <?php foreach ($upcoming as $row): ?>

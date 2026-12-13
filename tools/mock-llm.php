@@ -39,6 +39,7 @@ if (str_contains($original, 'MOCK_PROPOSE ')) {
     $reply = 'خدمات از جمله ایمپلنت، ارتودنسی و جرم‌گیری ارائه می‌شود. برای نوبت نام، موبایل و تاریخ شمسی را بنویسید.';
 }
 $content = json_encode(['reply' => $reply, 'action' => $action], JSON_UNESCAPED_UNICODE);
+if (str_contains($messages[0]['content'] ?? '', 'دستیار فارسی اپراتور')) $content = 'برای تغییر شیوه رزرو، تنظیمات و بخش ساعت کاری را باز کنید. تغییرات را پس از بررسی ذخیره کنید.';
 if (str_contains($original, 'MOCK_MALFORMED') && !$repair) $content = '{broken json';
 if (str_contains($original, 'MOCK_ALWAYS_MALFORMED')) $content = 'پاسخ متنی سادهٔ کلینیک؛ از فرم رزرو استفاده کنید.';
 echo json_encode(['id'=>'mock', 'choices'=>[['message'=>['role'=>'assistant','content'=>$content]]], 'usage'=>['total_tokens'=>24]], JSON_UNESCAPED_UNICODE);

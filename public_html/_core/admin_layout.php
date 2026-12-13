@@ -33,16 +33,19 @@ function admin_head(string $title, string $active = ''): void
 <link rel="icon" href="../favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../assets/css/admin.css?v=<?= e(APP_VERSION) ?>">
 </head>
-<body data-today="<?= e(date('Y-m-d')) ?>">
+<body class="admin-app" data-today="<?= e(date('Y-m-d')) ?>">
+<a class="admin-skip" href="#admin-main">رفتن به محتوای صفحه</a>
 <header class="adm-header">
   <div class="adm-container">
     <a class="adm-brand" href="index.php">
       <span class="mark" aria-hidden="true">🦷</span>
       <span>پنل مدیریت<small><?= e($clinicName) ?></small></span>
     </a>
-    <nav class="adm-nav" aria-label="منوی مدیریت">
+    <button class="abtn nav-toggle" type="button" aria-expanded="false" aria-controls="admin-navigation" hidden>منوی پنل</button>
+    <nav class="adm-nav" id="admin-navigation" aria-label="منوی مدیریت">
       <?php foreach (admin_nav_items() as $href => $label): ?>
-        <a href="<?= e($href) ?>" class="<?= $active === $href ? 'on' : '' ?>"><?= e($label) ?></a>
+        <?php if (in_array($href, ['index.php', 'services.php', 'settings.php'], true)): ?><span class="nav-group"><?= $href === 'index.php' ? 'پذیرش و پیگیری' : ($href === 'services.php' ? 'سایت و خدمات' : 'تنظیم و نگهداری') ?></span><?php endif; ?>
+        <a href="<?= e($href) ?>" class="<?= $active === $href ? 'on' : '' ?>"<?= $active === $href ? ' aria-current="page"' : '' ?>><?= e($label) ?></a>
       <?php endforeach; ?>
       <a href="../index.php" target="_blank" rel="noopener">مشاهده سایت ↗</a>
     </nav>
@@ -52,7 +55,7 @@ function admin_head(string $title, string $active = ''): void
     </div>
   </div>
 </header>
-<main class="adm-main">
+<main class="adm-main" id="admin-main" tabindex="-1">
   <div class="adm-container">
 <?php
 }
@@ -62,8 +65,10 @@ function admin_foot(): void
     ?>
   </div>
 </main>
+<footer class="admin-footer">پنل کلینیک · نسخهٔ <?= e(fa_digits(APP_VERSION)) ?> <a href="../" target="_blank" rel="noopener">مشاهده سایت</a></footer>
 <script src="../assets/js/jalali.js" defer></script>
 <script src="../assets/js/admin.js?v=<?= e(APP_VERSION) ?>" defer></script>
+<script src="../assets/js/operator.js?v=<?= e(APP_VERSION) ?>" defer></script>
 </body>
 </html>
 <?php

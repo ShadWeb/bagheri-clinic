@@ -1,0 +1,42 @@
+'use strict';
+const {chromium}=require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const base=process.env.E2E_BASE_URL;
+if (!base || !process.env.BAGHERI_TEST_CONFIG) throw Error('Isolated fixture required');
+(async()=>{
+ const browser=await chromium.launch({executablePath:process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
+ const page=await browser.newPage({viewport:{width:390,height:900}});
+ const check=(ok,label)=>{if(!ok)throw Error(label);console.log('PASS: '+label)};
+ try{
+  const anon=await page.request.post(base+'/admin/operator.php',{data:{task:'overview'},maxRedirects:0});check(anon.status()===302,'operator requires admin authentication');
+  await page.goto(base+'/admin/login.php');await page.locator('[name=username]').fill('admin');await page.locator('[name=password]').fill(process.env.E2E_ADMIN_PASS);
+  await Promise.all([page.waitForURL('**/admin/index.php'),page.locator('button[type=submit]').click()]);
+  check(await page.locator('#admin-navigation').isHidden(),'mobile menu starts collapsed');
+  await page.locator('.nav-toggle').click();check(await page.locator('#admin-navigation').isVisible(),'mobile menu opens with accessible toggle');
+  const csrf=await page.locator('[data-operator-assistant]').getAttribute('data-csrf');
+  const bad=await page.request.post(base+'/admin/operator.php',{data:{task:'overview',csrf:'bad'}});check(bad.status()===419,'operator rejects invalid CSRF');
+  const slots=await page.request.get(base+'/admin/appointments.php?action=slots&date_fa=bad&service_id=1');check(slots.status()===422,'admin slot lookup validates date');
+  const overview=await page.request.post(base+'/admin/operator.php',{data:{task:'overview',csrf}});const summary=await overview.json();check(summary.ok&&summary.links.length===2,'operator overview uses live queues');
+  await page.locator('[data-operator-task=overview]').click();await page.waitForFunction(()=>document.querySelector('.operator-messages').textContent.includes('نیازمند تماس'));
+  check(await page.locator('.operator-messages a').count()===2,'operator presents existing workflow links');
+  const manualDate = await page.evaluate(() => { const d=new Date(document.body.dataset.today+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+3);return d.toISOString().slice(0,10); });
+  await page.goto(base+'/admin/appointments.php#new');
+  const serviceValue=await page.locator('[data-admin-booking] [name=service_id] option').nth(1).getAttribute('value');
+  const dateFa=await page.evaluate(date=>{const j=window.BagheriJalali.g2j(...date.split('-').map(Number));return j[0]+'/'+String(j[1]).padStart(2,'0')+'/'+String(j[2]).padStart(2,'0')},manualDate);
+  await page.locator('[data-admin-booking] [name=service_id]').selectOption(serviceValue);
+  await page.locator('[data-admin-booking] [name=date_fa]').fill(dateFa);
+  await page.locator('[data-refresh-slots]').click();
+  await page.waitForFunction(()=>!document.querySelector('[data-slot-status]').textContent.includes('در حال'));
+  check((await page.locator('[data-slot-status]').textContent()).includes('ساعت'),'manual booking receives slot guidance');
+  const unknown=await page.request.post(base+'/admin/operator.php',{data:{task:'delete',csrf,appointment_id:1}});check(unknown.status()===422,'operator cannot execute arbitrary model actions');
+  const ai=await page.request.post(base+'/admin/operator.php',{data:{task:'message',message:'چطور شیوه رزرو را تغییر بدهم؟',csrf}});const answer=await ai.json();check(answer.ok&&answer.source==='ai'&&answer.reply.includes('تنظیمات'),'operator receives provider response with safe navigation');
+  await page.goto(base+'/admin/content.php');
+  const searchTerm=(await page.locator('.editor-field textarea').first().inputValue()).trim();
+  await page.locator('[data-content-search]').fill(searchTerm);
+  await page.waitForFunction(()=>document.querySelector('.editor-field[hidden]'));
+  check(await page.locator('.editor-field:not([hidden])').count()>0&&await page.locator('.editor-field[hidden]').count()>0,'content search narrows visible fields without dropping form values');
+  if(process.env.PATIENT_SCREENSHOT_DIR)await page.screenshot({path:process.env.PATIENT_SCREENSHOT_DIR+'/content-mobile.png',fullPage:true});
+  await page.goto(base+'/admin/index.php');await page.setViewportSize({width:1440,height:1000});
+  await page.screenshot({path:process.env.OPERATOR_SCREENSHOT_PATH || 'storage/dashboard-1.3-desktop.png',fullPage:true});
+  await page.setViewportSize({width:390,height:900});await page.screenshot({path:'storage/dashboard-1.3-mobile.png',fullPage:true});
+ }finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});

@@ -31,6 +31,8 @@ if (is_post()) {
 
         if (!$errors) {
             try {
+                $image = isset($_FILES['image']) && $_FILES['image']['error'] !== UPLOAD_ERR_NO_FILE ? site_upload_image($_FILES['image']) : null;
+                db()->beginTransaction();
                 if ($id > 0) {
                     $stmt = db()->prepare('UPDATE services SET title = ?, duration_min = ?, is_active = ?, sort = ? WHERE id = ?');
                     $stmt->execute([$title, $duration, $isActive ? 1 : 0, $sort, $id]);
@@ -42,9 +44,13 @@ if (is_post()) {
                     flash_set('success', 'خدمت جدید اضافه شد.');
                 }
                 setting_set('service_description_' . $id, normalize_text((string) ($_POST['description'] ?? ''), 1500));
-                if (isset($_FILES['image']) && $_FILES['image']['error'] !== UPLOAD_ERR_NO_FILE) setting_set('service_image_' . $id, site_upload_image($_FILES['image']));
+                if ($image !== null) setting_set('service_image_' . $id, $image);
+                db()->commit();
                 redirect('services.php');
             } catch (Throwable $e) {
+                if (db()->inTransaction()) db()->rollBack();
+                settings_cache(true);
+                flash_get();
                 app_log('error', 'service save failed', ['error' => $e->getMessage()]);
                 $errors['general'] = 'ذخیره خدمت انجام نشد.';
             }
@@ -73,7 +79,7 @@ if (is_post()) {
     }
 }
 
-$editId = (int) ($_GET['edit'] ?? 0);
+$editId = (int) ($old['id'] ?? $_GET['edit'] ?? 0);
 $services = [];
 $maxSort = 0;
 try {
@@ -94,10 +100,10 @@ if ($editId > 0) {
         }
     }
 }
-$formTitle = $editing['title'] ?? ($old['title'] ?? '');
-$formDuration = $editing['duration_min'] ?? ($old['duration_min'] ?? 30);
-$formSort = $editing['sort'] ?? ($old['sort'] ?? ($maxSort + 10));
-$formActive = $editing ? (bool) $editing['is_active'] : (!isset($old['is_active']) || !empty($old['is_active']));
+$formTitle = $old['title'] ?? $editing['title'] ?? '';
+$formDuration = $old['duration_min'] ?? $editing['duration_min'] ?? 30;
+$formSort = $old['sort'] ?? $editing['sort'] ?? ($maxSort + 10);
+$formActive = $old ? !empty($old['is_active']) : ($editing ? (bool) $editing['is_active'] : true);
 
 admin_head('خدمات', 'services.php');
 admin_flash();
@@ -116,7 +122,7 @@ admin_flash();
 
 <div class="card">
   <h2><?= $editing ? 'ویرایش خدمت' : 'افزودن خدمت' ?></h2>
-  <form method="post" action="services.php" enctype="multipart/form-data">
+  <form method="post" action="services.php" enctype="multipart/form-data" data-track-changes>
     <?= csrf_field() ?>
     <input type="hidden" name="action" value="save">
     <input type="hidden" name="id" value="<?= (int) ($editing['id'] ?? 0) ?>">
@@ -138,7 +144,7 @@ admin_flash();
     <div class="empty">هنوز خدمتی ثبت نشده است.</div>
   <?php else: ?>
     <div class="table-wrap">
-      <table>
+      <table data-mobile-cards>
         <thead><tr><th>#</th><th>عنوان</th><th>مدت</th><th>ترتیب</th><th>وضعیت</th><th>اقدام</th></tr></thead>
         <tbody>
         <?php foreach ($services as $service): ?>

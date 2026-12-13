@@ -46,6 +46,8 @@
     viewY: todayJ[0],
     viewM: todayJ[1],
     loading: false,
+    dayAvailable: false,
+    slotsLoading: false,
   };
 
   // ---------- toast ----------
@@ -158,6 +160,8 @@
     const request = ++slotRequest;
     state.time = '';
     timeHidden.value = '';
+    state.dayAvailable = false;
+    state.slotsLoading = true;
     setSlotsMessage('');
     slotsBox.innerHTML = '<span class="loading"><span class="spinner"></span> در حال دریافت ساعت‌های آزاد…</span>';
     try {
@@ -166,7 +170,7 @@
       const data = await res.json();
       if (request !== slotRequest || dateG !== state.dateG) return;
       if (!data.ok) throw new Error(data.error || 'خطا');
-      if (dayOnly) { setSlotsMessage(data.reason || 'ساعت با تماس منشی هماهنگ می‌شود.', !data.day_available); return; }
+      if (dayOnly) { state.dayAvailable = !!data.day_available; setSlotsMessage(data.reason || 'ساعت با تماس منشی هماهنگ می‌شود.', !data.day_available); return; }
       if (!Array.isArray(data.slots) || data.slots.length === 0) {
         setSlotsMessage(data.reason || 'برای این روز ساعت آزادی ثبت نشده است.');
         return;
@@ -192,7 +196,7 @@
     } catch (err) {
       if (request !== slotRequest) return;
       setSlotsMessage('دریافت ساعت‌های آزاد ناموفق بود. دوباره تلاش کنید.', true);
-    }
+    } finally { if (request === slotRequest) state.slotsLoading = false; }
   }
 
   // ---------- submit ----------
@@ -212,6 +216,8 @@
     if (!/^09\d{9}$/.test(phoneValue)) { markInvalid(phone); return { error: 'شماره موبایل باید با ۰۹ شروع شود و ۱۱ رقم باشد.' }; }
     if (!service.value) { markInvalid(service); return { error: 'نوع خدمت را انتخاب کنید.' }; }
     if (!state.dateG) { markInvalid(dateInput); return { error: 'تاریخ نوبت را انتخاب کنید.' }; }
+    if (state.slotsLoading) return { error: 'بررسی روز و ساعت هنوز تمام نشده؛ چند لحظه صبر کنید.' };
+    if (dayOnly && !state.dayAvailable) { markInvalid(dateInput); return { error: 'این روز برای درخواست باز نیست؛ روز دیگری انتخاب کنید.' }; }
     if (!dayOnly && !state.time) { toast('ساعت نوبت را انتخاب کنید.', true); return { error: 'ساعت نوبت را انتخاب کنید.' }; }
     return {
       payload: {
@@ -395,7 +401,7 @@
         serviceSelect.value = id;
         serviceSelect.classList.remove('invalid');
         if (state.dateG) loadSlots(state.dateG);
-        if (!state.dateG) toast('تاریخ و ساعت نوبت را هم انتخاب کنید.', false);
+         if (!state.dateG) toast(dayOnly ? 'روز دلخواه را انتخاب کنید؛ ساعت را منشی هماهنگ می‌کند.' : 'تاریخ و ساعت نوبت را هم انتخاب کنید.', false);
       }
     });
   });

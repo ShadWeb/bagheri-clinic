@@ -156,6 +156,9 @@ if (is_post()) {
                 $ranges[] = [$start, $end];
             }
             $weeklyOut[(string) $day] = $ranges;
+            if (count($ranges) === 2 && time_to_min($ranges[1][0]) < time_to_min($ranges[0][1]) && time_to_min($ranges[0][0]) < time_to_min($ranges[1][1])) {
+                $errors['weekly'] = 'بازه‌های کاری «' . $label . '» با هم تداخل دارند؛ ساعت شروع و پایان را اصلاح کنید.';
+            }
         }
         if ($weeklyOut && !array_filter($weeklyOut)) {
             $errors['weekly'] = 'حداقل یک روز کاری با ساعت مشخص لازم است.';
@@ -163,6 +166,7 @@ if (is_post()) {
 
         if (!$errors) {
             try {
+                db()->beginTransaction();
                 foreach ($new as $key => $value) {
                     setting_set($key, (string) $value);
                 }
@@ -170,9 +174,12 @@ if (is_post()) {
                     setting_set($flag, !empty($_POST[$flag]) ? '1' : '0');
                 }
                 setting_set('weekly_hours', json_encode($weeklyOut, JSON_UNESCAPED_UNICODE));
+                db()->commit();
                 flash_set('success', 'تنظیمات ذخیره شد.');
                 redirect('settings.php');
             } catch (Throwable $e) {
+                if (db()->inTransaction()) db()->rollBack();
+                settings_cache(true);
                 app_log('error', 'settings save failed', ['error' => $e->getMessage()]);
                 $errors['general'] = 'ذخیره تنظیمات انجام نشد.';
             }
@@ -246,17 +253,18 @@ admin_flash();
 
 <?php if ($isSavePost): ?><div class="flash info">تغییرات به‌دلیل خطاهای بالا ذخیره نشد؛ مقادیر واردشده حفظ شده‌اند.</div><?php endif; ?>
 
-<form method="post" action="settings.php">
+<nav class="section-nav" aria-label="بخش‌های تنظیمات"><a href="#clinic-settings">اطلاعات و تماس</a><a href="#booking-settings">رزرو و ساعت کاری</a><a href="#map-settings">موقعیت کلینیک</a><a href="#seo-settings">نمایش در گوگل</a><a href="#dayoff">روزهای تعطیل</a></nav>
+<form method="post" action="settings.php" data-track-changes>
   <?= csrf_field() ?>
   <input type="hidden" name="action" value="save">
 
-  <div class="card">
+  <div class="card" id="clinic-settings">
     <h2>اطلاعات کلینیک</h2>
     <div class="grid2">
       <label class="field"><span>نام کلینیک</span><input name="name_fa" required maxlength="190" value="<?= e($val('name_fa', 'کلینیک دندانپزشکی دکتر رضا باقری')) ?>"></label>
       <label class="field"><span>نام پزشک</span><input name="doctor_name" required maxlength="120" value="<?= e($val('doctor_name', 'دکتر رضا باقری')) ?>"></label>
       <label class="field"><span>تخصص / شعار کوتاه</span><input name="specialty_fa" maxlength="190" value="<?= e($val('specialty_fa', 'دندانپزشکی تخصصی و زیبایی')) ?>"></label>
-      <label class="field"><span>عبارت ساعت کاری (متن نمایشی)</span><input name="hours_text_fa" maxlength="190" value="<?= e($val('hours_text_fa')) ?>"></label>
+      <label class="field"><span>عبارت ساعت کاری (متن نمایشی)</span><input name="hours_text_fa" maxlength="190" value="<?= e($val('hours_text_fa')) ?>"><span class="hint">این عبارت فقط در سایت نمایش داده می‌شود؛ ساعت‌های قابل رزرو را در «رزرو و ساعت کاری» تنظیم کنید.</span></label>
     </div>
     <label class="field"><span>نشانی</span><input name="address_fa" maxlength="190" value="<?= e($val('address_fa')) ?>"></label>
     <label class="checkline"><input type="checkbox" name="address_pending" value="1" <?= $boolVal('address_pending', true) ? 'checked' : '' ?>> نشانی هنوز تأیید نشده است (برچسب «در انتظار تأیید» نمایش داده شود)</label>
@@ -272,8 +280,8 @@ admin_flash();
     </div>
   </div>
 
-  <div class="card">
-    <h2>موقعیت روی نقشه (انتخاب با Leaflet)</h2>
+  <div class="card" id="map-settings">
+    <h2>موقعیت کلینیک روی نقشه</h2>
     <div class="grid2">
       <label class="field"><span>عرض جغرافیایی (lat)</span><input name="lat" id="adm-lat" dir="ltr" inputmode="decimal" placeholder="35.7218454" value="<?= e($val('lat')) ?>"></label>
       <label class="field"><span>طول جغرافیایی (lng)</span><input name="lng" id="adm-lng" dir="ltr" inputmode="decimal" placeholder="51.3426007" value="<?= e($val('lng')) ?>"></label>
@@ -387,7 +395,7 @@ admin_flash();
   });
   </script>
 
-  <div class="card">
+  <div class="card" id="booking-settings">
     <h2>ساعت کاری هفتگی</h2>
     <label class="field"><span>شیوهٔ رزرو بیماران</span><select name="booking_mode"><option value="slots">انتخاب روز و ساعت آزاد توسط بیمار</option><option value="day" <?= $val('booking_mode') === 'day' ? 'selected' : '' ?>>انتخاب روز؛ تماس منشی و تعیین ساعت</option></select><span class="hint">منشی از فهرست نوبت‌ها ساعت را پس از تماس ثبت و تأیید می‌کند.</span></label>
     <p class="hint">هر روز حداکثر دو بازه. برای تعطیلی روز، هر دو بازه را خالی بگذارید. قالب: HH:MM (مثلاً 12:00).</p>
@@ -399,10 +407,10 @@ admin_flash();
           <?php [$s1, $e1] = $rangeValue($day, 0); [$s2, $e2] = $rangeValue($day, 1); ?>
           <tr>
             <td><b><?= e($label) ?></b></td>
-            <td><input type="time" name="wh[<?= $day ?>][0][start]" value="<?= e($s1) ?>"></td>
-            <td><input type="time" name="wh[<?= $day ?>][0][end]" value="<?= e($e1) ?>"></td>
-            <td><input type="time" name="wh[<?= $day ?>][1][start]" value="<?= e($s2) ?>"></td>
-            <td><input type="time" name="wh[<?= $day ?>][1][end]" value="<?= e($e2) ?>"></td>
+            <td><input type="time" aria-label="<?= e($label) ?> شروع بازه اول" name="wh[<?= $day ?>][0][start]" value="<?= e($s1) ?>"></td>
+            <td><input type="time" aria-label="<?= e($label) ?> پایان بازه اول" name="wh[<?= $day ?>][0][end]" value="<?= e($e1) ?>"></td>
+            <td><input type="time" aria-label="<?= e($label) ?> شروع بازه دوم" name="wh[<?= $day ?>][1][start]" value="<?= e($s2) ?>"></td>
+            <td><input type="time" aria-label="<?= e($label) ?> پایان بازه دوم" name="wh[<?= $day ?>][1][end]" value="<?= e($e2) ?>"></td>
           </tr>
         <?php endforeach; ?>
         </tbody>
@@ -430,13 +438,13 @@ admin_flash();
     <div class="alert">تا زمانی که هر دو گزینه تأیید نشوند، کد در سایت نمایش داده نمی‌شود.</div>
   </div>
 
-  <div class="card">
+  <div class="card" id="seo-settings">
     <h2>سئو</h2>
     <label class="field"><span>عنوان صفحه</span><input name="seo_title" maxlength="190" value="<?= e($val('seo_title')) ?>"></label>
     <label class="field"><span>توضیح متا</span><textarea name="seo_description" maxlength="300" rows="3"><?= e($val('seo_description')) ?></textarea></label>
   </div>
 
-  <button class="abtn primary" type="submit" style="min-height:48px;padding-inline:28px">ذخیره همه تنظیمات</button>
+  <div class="save-bar"><p data-save-status>تغییرات پس از ذخیره روی سایت اعمال می‌شوند.</p><button class="abtn primary" type="submit">ذخیره همه تنظیمات</button></div>
 </form>
 
 <div class="card" id="dayoff">

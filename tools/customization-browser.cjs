@@ -48,9 +48,17 @@ if (!base || !process.env.BAGHERI_TEST_CONFIG) throw Error('Isolated fixture req
     await admin.goto(base + '/admin/appointments.php?q=' + encodeURIComponent('تست مرورگر درخواست روز'));
     const row = admin.locator('tbody tr').filter({hasText:'تست مرورگر درخواست روز'}).first();
     check('secretary sees callback request and phone', (await row.textContent()).includes('هماهنگی تلفنی') && await row.locator('a[href="tel:09128888888"]').count() === 1);
-    await row.locator('input[name=time]').fill('15:00');
+    const requestId = await row.locator('input[name=id]').first().inputValue();
+    const requestCsrf = await row.locator('input[name=csrf]').first().inputValue();
+    const operatorResponse = await admin.request.post(base + '/admin/operator.php', {data:{task:'appointment',appointment_id:Number(requestId),csrf:requestCsrf}});
+    const operatorData = await operatorResponse.json();
+    check('operator fetches real request and available times without writing', operatorData.ok && operatorData.cards[0].slots.length > 0 && operatorData.links[0].href.startsWith('appointments.php?'));
+    check('operator suggestion leaves request awaiting secretary', (await row.textContent()).includes('هماهنگی تلفنی'));
+    await row.locator('select[name=time]').selectOption('15:00');
     await Promise.all([admin.waitForURL('**/appointments.php?**'), row.getByRole('button',{name:'ثبت ساعت و تأیید'}).click()]);
     check('secretary confirms a real available time from admin', (await admin.locator('tbody').textContent()).includes('تأییدشده') && !(await admin.locator('tbody').textContent()).includes('هماهنگی تلفنی'));
+    await Promise.all([admin.waitForURL('**/appointments.php?**'), admin.locator('tbody tr').filter({hasText:'تست مرورگر درخواست روز'}).getByRole('button',{name:'انجام شد',exact:true}).click()]);
+    check('confirmed appointment can be completed from list', (await admin.locator('tbody').textContent()).includes('انجام‌شده'));
     await admin.goto(base + '/admin/settings.php'); await admin.locator('[name=booking_mode]').selectOption('slots');
     await Promise.all([admin.waitForURL('**/settings.php'), admin.getByRole('button',{name:'ذخیره همه تنظیمات'}).click()]);
     check('customization and callback journeys have no browser exceptions', errors.length === 0);

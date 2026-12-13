@@ -119,6 +119,7 @@ if ($action['type'] === 'propose_booking') {
         $data['name'] = $validated['name']; $data['phone'] = $validated['phone'];
         $token = bin2hex(random_bytes(24));
         $proposalPublic = [
+            'day_request' => booking_day_only(),
             'token' => $token, 'name' => $data['name'], 'phone' => $data['phone'], 'phone_fa' => fa_digits($data['phone']),
             'service' => $validated['service']['title'], 'date_fa' => fa_date($data['date'], true),
             'weekday_fa' => fa_weekday((int) (new DateTimeImmutable($data['date'], clinic_tz()))->format('w')),

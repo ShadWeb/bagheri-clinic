@@ -1,6 +1,38 @@
 (() => {
   'use strict';
 
+  const navToggle = document.querySelector('.nav-toggle');
+  const nav = document.querySelector('#admin-navigation');
+  if (navToggle && nav) {
+    navToggle.hidden = false;
+    const media = matchMedia('(max-width:760px)');
+    const syncNav = () => { nav.hidden = media.matches; navToggle.setAttribute('aria-expanded', String(!nav.hidden)); };
+    syncNav(); media.addEventListener('change', syncNav);
+    navToggle.onclick = () => { nav.hidden = !nav.hidden; navToggle.setAttribute('aria-expanded', String(!nav.hidden)); };
+  }
+  document.querySelectorAll('table[data-mobile-cards]').forEach(table => {
+    const labels = Array.from(table.querySelectorAll('thead th'), th => th.textContent);
+    table.querySelectorAll('tbody tr').forEach(row => Array.from(row.cells).forEach((cell, index) => { cell.dataset.label = labels[index] || ''; }));
+  });
+  document.querySelectorAll('[data-track-changes]').forEach(form => {
+    let dirty = false;
+    const status = form.querySelector('[data-save-status]');
+    const mark = event => { if (!event.target.name) return; dirty = true; if (status) status.textContent = 'تغییرات ذخیره‌نشده دارید.'; };
+    form.addEventListener('input', mark); form.addEventListener('change', mark);
+    form.addEventListener('submit', () => { dirty = false; });
+    window.addEventListener('beforeunload', event => { if (dirty) { event.preventDefault(); event.returnValue = ''; } });
+  });
+  const search = document.querySelector('[data-content-search]');
+  if (search) search.addEventListener('input', () => {
+    const term = search.value.trim().toLocaleLowerCase('fa');
+    let count = 0;
+    document.querySelectorAll('.editor-field').forEach(field => {
+      field.hidden = !(field.textContent + ' ' + field.querySelector('textarea').value).toLocaleLowerCase('fa').includes(term);
+      if (!field.hidden) count++;
+    });
+    document.querySelector('[data-search-count]').textContent = `${count} عبارت پیدا شد`;
+  });
+
   // ------------------------------------------------------------------ confirms
   document.addEventListener('click', (event) => {
     const trigger = event.target.closest('[data-confirm]');
@@ -57,7 +89,8 @@
         b.setAttribute('aria-label', J.toFa(day) + ' ' + J.MONTHS[view[1] - 1] + ' ' + J.toFa(view[0]));
         b.onclick = () => {
           input.value = J.toFa(`${view[0]}/${String(view[1]).padStart(2, '0')}/${String(day).padStart(2, '0')}`);
-          input.setCustomValidity(''); panel.hidden = true; input.focus();
+           input.setCustomValidity(''); panel.hidden = true; input.focus();
+           input.dispatchEvent(new Event('change', { bubbles: true }));
         };
         grid.append(b);
       }
@@ -79,6 +112,37 @@
     input.type = 'text'; input.inputMode = 'numeric'; input.maxLength = 5;
     input.value = J.toFa(input.value); input.placeholder = '۱۲:۰۰';
     input.addEventListener('blur', () => { input.value = J.toFa(input.value); });
+  });
+
+  document.querySelectorAll('[data-admin-booking]').forEach(form => {
+    const date = form.querySelector('[name=date_fa]');
+    const service = form.querySelector('[name=service_id]');
+    const time = form.querySelector('[name=time]');
+    const status = form.querySelector('[data-slot-status]');
+    const options = form.querySelector('[data-slot-options]');
+    let sequence = 0;
+    async function refresh() {
+      const current = ++sequence;
+      options.replaceChildren();
+      if (!J.parse(date.value) || !service.value) { status.textContent = 'ابتدا خدمت و تاریخ معتبر را انتخاب کنید.'; return; }
+      status.textContent = 'در حال بررسی ساعت‌های آزاد…';
+      try {
+        const response = await fetch('appointments.php?' + new URLSearchParams({action:'slots',date_fa:date.value,service_id:service.value}), {headers:{Accept:'application/json'}});
+        const data = await response.json();
+        if (current !== sequence) return;
+        if (!data.ok) throw Error(data.error);
+        status.textContent = data.slots.length ? 'یکی از ساعت‌های آزاد را انتخاب کنید؛ هنگام ثبت دوباره بررسی می‌شود.' : 'ساعت آزادی نیست؛ روز دیگری انتخاب کنید یا ساعت کاری و تعطیلی را بررسی کنید.';
+        data.slots.forEach(value => {
+          const button = document.createElement('button'); button.type = 'button'; button.className = 'abtn sm'; button.textContent = J.toFa(value);
+          button.onclick = () => { time.value = J.toFa(value); options.querySelectorAll('button').forEach(b => b.classList.remove('primary')); button.classList.add('primary'); };
+          options.append(button);
+        });
+      } catch (error) { if (current === sequence) status.textContent = 'دریافت ساعت‌ها انجام نشد؛ اتصال را بررسی و دوباره تلاش کنید.'; }
+    }
+    date.addEventListener('change', () => { time.value = ''; refresh(); });
+    service.addEventListener('change', () => { time.value = ''; refresh(); });
+    form.querySelector('[data-refresh-slots]').onclick = refresh;
+    if (date.value && service.value) refresh();
   });
 
   // -------------------------------------------------------- phone normalization

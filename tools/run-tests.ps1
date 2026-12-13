@@ -1,8 +1,8 @@
-param([switch]$Browser, [switch]$Chat, [switch]$ChatOnly, [switch]$SecurityOnly, [switch]$PatientOnly)
+param([switch]$Browser, [switch]$Chat, [switch]$ChatOnly, [switch]$SecurityOnly, [switch]$PatientOnly, [switch]$InterfaceOnly)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $php = (& php -r 'echo PHP_BINARY;')
-if (-not $PatientOnly) {
+if (-not $PatientOnly -and -not $InterfaceOnly) {
     & $php (Join-Path $PSScriptRoot 'test_rate_limit.php')
     if ($LASTEXITCODE -ne 0) { throw 'Rate-limiter regressions failed' }
     & $php (Join-Path $PSScriptRoot 'test_phase1.php')
@@ -51,7 +51,7 @@ try {
     for ($attempt=0; $attempt -lt 20; $attempt++) {
         try { Invoke-WebRequest "$env:E2E_BASE_URL/" -UseBasicParsing -TimeoutSec 1 | Out-Null; break } catch { if ($attempt -eq 19) { throw }; Start-Sleep -Milliseconds 150 }
     }
-    if ($PatientOnly) {
+    if ($PatientOnly -or $InterfaceOnly) {
         # The patient suites below exercise required OTP against the mock.
     } elseif ($ChatOnly) {
         & $php (Join-Path $PSScriptRoot 'test_booking.php')
@@ -67,6 +67,8 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Browser tests failed' }
         & node (Join-Path $PSScriptRoot 'customization-browser.cjs')
         if ($LASTEXITCODE -ne 0) { throw 'Customization browser tests failed' }
+        & node (Join-Path $PSScriptRoot 'operator-browser.cjs')
+        if ($LASTEXITCODE -ne 0) { throw 'Operator browser tests failed' }
     }
     & $php (Join-Path $PSScriptRoot 'patient-fixture.php') setup
     if ($LASTEXITCODE -ne 0) { throw 'Patient fixture setup failed' }
