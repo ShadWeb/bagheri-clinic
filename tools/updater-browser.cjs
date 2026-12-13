@@ -14,6 +14,8 @@ const check = (label, condition) => { if (!condition) throw Error('FAIL update b
   const page = await browser.newPage();
   const errors = []; page.on('pageerror', error => errors.push(error.message));
   const before = fixture();
+  const parts = before.version.split('.').map(Number);
+  const nextVersion = `${parts[0]}.${parts[1]}.${parts[2] + 1}`;
   try {
     await page.goto(base + '/admin/updates.php');
     check('anonymous update access redirects to admin login', page.url().endsWith('/admin/login.php'));
@@ -59,8 +61,8 @@ const check = (label, condition) => { if (!condition) throw Error('FAIL update b
     const success = await (await goodResponse).json();
     check('signed valid release completes with progress and logs', success.job.state === 'completed' && success.job.progress === 100 && success.job.logs.length >= 5);
     const after = fixture();
-    check('successful update advances version and preserves patient data', after.version === '1.1.1' && after.config === before.config && after.image === before.image && after.patients === before.patients);
-    await page.waitForFunction(() => document.querySelector('#system-version').textContent === '1.1.1');
+    check('successful update advances version and preserves patient data', after.version === nextVersion && after.config === before.config && after.image === before.image && after.patients === before.patients);
+    await page.waitForFunction(version => document.querySelector('#system-version').textContent === version, nextVersion);
     await page.screenshot({ path: path.join(root, 'storage/system-update-success.png') });
     await page.reload();
     const history = await page.locator('details').allTextContents();

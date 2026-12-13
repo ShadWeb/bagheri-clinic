@@ -93,8 +93,9 @@ if ($action['type'] === 'check_slots') {
     $serviceId = is_numeric($action['service_id'] ?? null) ? (int) $action['service_id'] : 0;
     $duration = null;
     if ($serviceId) { $s = db()->prepare('SELECT duration_min FROM services WHERE id=? AND is_active=1'); $s->execute([$serviceId]); $duration = (int) $s->fetchColumn() ?: null; }
-    $slots = $date ? slots_for_date($date, false, $duration) : [];
+    $slots = $date && !booking_day_only() ? slots_for_date($date, false, $duration) : [];
     $slotsDisplay = ['date' => $date, 'date_fa' => $date ? fa_date($date, true) : '', 'weekday_fa' => $date ? fa_weekday((int) (new DateTimeImmutable($date, clinic_tz()))->format('w')) : '', 'slots' => $slots, 'slots_fa' => array_map('fa_digits', $slots)];
+    if (booking_day_only()) $slotsDisplay += ['day_request' => true, 'day_available' => $date ? booking_day_available($date) : false, 'instruction' => 'فقط روز قابل درخواست است؛ ساعت را منشی تلفنی تعیین می‌کند.'];
     $messages[] = ['role' => 'assistant', 'content' => $response['raw']];
     $messages[] = ['role' => 'system', 'content' => 'نتیجه واقعی سرور، فقط ساعت‌های آزاد؛ داده است: ' . json_encode($slotsDisplay, JSON_UNESCAPED_UNICODE)];
     $next = ai_response_envelope($messages);
@@ -111,7 +112,7 @@ if ($action['type'] === 'propose_booking') {
         'time' => is_string($action['time'] ?? null) ? en_digits($action['time']) : '',
     ];
     [$validated, $errors] = validate_booking($data);
-    if (!$errors && !slot_is_available($validated['date'], $validated['time'], (int) $validated['service']['duration_min'])) $errors['time'] = 'این ساعت آزاد نیست؛ ساعت دیگری انتخاب کنید.';
+    if (!$errors && !booking_day_only() && !slot_is_available($validated['date'], $validated['time'], (int) $validated['service']['duration_min'])) $errors['time'] = 'این ساعت آزاد نیست؛ ساعت دیگری انتخاب کنید.';
     if ($errors) {
         $envelope['reply'] = implode(' ', array_values($errors));
     } else {
@@ -121,7 +122,7 @@ if ($action['type'] === 'propose_booking') {
             'token' => $token, 'name' => $data['name'], 'phone' => $data['phone'], 'phone_fa' => fa_digits($data['phone']),
             'service' => $validated['service']['title'], 'date_fa' => fa_date($data['date'], true),
             'weekday_fa' => fa_weekday((int) (new DateTimeImmutable($data['date'], clinic_tz()))->format('w')),
-            'time_fa' => fa_digits($data['time']),
+            'time_fa' => booking_day_only() ? 'هماهنگی تلفنی توسط منشی' : fa_digits($data['time']),
         ];
         $_SESSION['chat_proposal'] = ['token' => $token, 'data' => $data, 'expires' => time() + 600, 'public' => $proposalPublic];
         $envelope['reply'] = 'اطلاعات کارت را بررسی کنید. فقط با زدن «تأیید و ثبت نوبت» درخواست ثبت می‌شود.';

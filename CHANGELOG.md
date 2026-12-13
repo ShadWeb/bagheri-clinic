@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0 — 2026-12-13
+
+- اصلاح منو، ستون‌ها و کنترل‌های سایت و پنل برای موبایل، تبلت و دسکتاپ؛ نسخه‌گذاری منابع برای پاک‌شدن کش پس از آپدیت.
+- پنل محتوای سایت: ویرایش متن، هیرو، آپلود تصاویر و مخفی‌کردن بخش‌ها؛ توضیح و تصویر قابل ویرایش خدمات.
+- انتخاب شیوهٔ رزرو: روز و ساعت یا درخواست روز و تماس منشی؛ ثبت ساعت واقعی با کنترل تداخل و پشتیبانی حساب بیمار، دستیار و CSV.
+- ورود API Key رمزگذاری‌شده و نشانی OpenAI-compatible/GapGPT در پنل، خوشامد دستیار شناور و حفظ رزرو با تأیید صریح و OTP.
+
 ## 2026-12-12 — 1.1.0 deployment completion
 - Fixed updater replacement of the executing PHP page on Windows, retaining atomic file replacement on Linux.
 - Set final permissions before replacement, preserve existing permissions, flush writes and reject unreadable staging files.

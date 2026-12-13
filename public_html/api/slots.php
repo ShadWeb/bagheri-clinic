@@ -42,6 +42,7 @@ if (!$allowed) {
 }
 
 $slots = slots_for_date($date, false, $duration);
+if (booking_day_only()) json_out(['ok' => true, 'date' => $date, 'mode' => 'day', 'day_available' => booking_day_available($date), 'slots' => [], 'slots_fa' => [], 'reason' => booking_day_available($date) ? 'این روز قابل درخواست است؛ منشی برای تعیین ساعت تماس می‌گیرد.' : 'این روز برای درخواست باز نیست.']);
 json_out([
     'ok'      => true,
     'date'    => $date,

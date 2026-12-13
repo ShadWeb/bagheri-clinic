@@ -1,4 +1,19 @@
 /* Self-hosted Vazirmatn (SIL OFL) — no runtime CDN */
+section[id]{scroll-margin-top:100px}
+.hero-grid>*,.about-grid>*,.loc-grid>*,.faq-wrap>*,.srv-grid>*,.adv-grid>*,.steps>*,.f-grid>*,.bk-grid>*,.nav>*{min-width:0}
+.logo-mark{flex-shrink:0}
+.nav .logo{max-width:320px;font-size:17px}
+.nav .logo>span:last-child{overflow-wrap:anywhere}
+.nav-cta{flex-shrink:0}
+.hero h1,.sec-title h2,.about h2,.faq-side h2,.cta-box h2,p,li,summary{overflow-wrap:anywhere}
+.btn{max-width:100%;justify-content:center;text-align:center}
+.chat-welcome{position:fixed;bottom:90px;left:18px;z-index:96;width:min(290px,calc(100vw - 32px));background:#fff;border:1px solid var(--gray);border-radius:18px;padding:16px 38px 16px 16px;box-shadow:var(--shadow);color:var(--ink);font-size:13px}
+.chat-welcome[hidden]{display:none}
+.chat-welcome button{position:absolute;right:4px;top:4px;border:0;background:transparent;min-width:32px;min-height:32px;font-size:23px;cursor:pointer;color:var(--accent-dd)}
+@media(min-width:1021px) and (max-width:1500px){#nav{position:absolute;top:100%;inset-inline:0;background:rgba(245,245,245,.98);padding:18px 4%;display:none;border-bottom:1px solid var(--gray);max-height:75dvh;overflow-y:auto}#nav.open{display:block}#nav ul{flex-direction:column;gap:14px}.menu-btn{display:grid}.tel{display:none}}
+@media(min-width:1501px){#nav ul{gap:18px;font-size:14px}.nav{gap:16px}.nav-cta{gap:10px}.nav .logo{max-width:275px;font-size:16px}.nav-patient{max-width:160px;font-size:12px!important}}
+@media(max-width:1020px){.loc-grid{grid-template-columns:1fr}.hero-grid,.about-grid,.faq-wrap{gap:36px}.about-img{margin-inline:22px}.hero-art{margin-bottom:18px}}
+@media(max-width:620px){.nav .logo{font-size:15px;max-width:calc(100% - 56px)}.hero h1{font-size:clamp(29px,8vw,40px)}.hero-art{max-width:260px}.hero .glass{font-size:12px;padding:9px;gap:7px}.hero .glass .ic{width:32px;height:32px}.hero .glass small{font-size:10px}.hero-art .g1,.hero-art .g2{inset-inline:0 auto}.hero-art .g2{inset-inline:auto 0}.chat-welcome{bottom:calc(148px + env(safe-area-inset-bottom));left:12px}.real-booking input,.real-booking select,.real-booking textarea{font-size:16px}.otp-row{flex-wrap:wrap}.otp-row input{flex-basis:140px}.otp-row .btn{flex:1}.eyebrow{white-space:normal;font-size:12px}.about-img::before{inset:14px auto auto 14px}.exp{inset-inline-start:-12px;padding:12px 16px}.patient-head{padding:12px}.patient-body{padding:14px}.f-grid{gap:26px}}
 @font-face{font-family:'Vazirmatn';src:url('../fonts/Vazirmatn-Light.woff2') format('woff2');font-weight:300;font-style:normal;font-display:swap}
 @font-face{font-family:'Vazirmatn';src:url('../fonts/Vazirmatn-Regular.woff2') format('woff2');font-weight:400;font-style:normal;font-display:swap}
 @font-face{font-family:'Vazirmatn';src:url('../fonts/Vazirmatn-Medium.woff2') format('woff2');font-weight:500;font-style:normal;font-display:swap}
@@ -461,6 +476,7 @@ footer li.row .i{color:var(--accent);margin-top:6px}
   .rv{opacity:1;transform:none}
 }
 .real-booking[hidden]{display:none!important}
+.confirmation-actions [hidden]{display:none!important}
 .toast.err{background:#8f2f2f}
 .btn[disabled]{opacity:.6;cursor:not-allowed;transform:none}
 

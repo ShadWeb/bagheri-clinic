@@ -27,6 +27,7 @@ if (is_post()) {
 
     if ($action === 'save') {
         $new = [];
+        $new['booking_mode'] = ($_POST['booking_mode'] ?? '') === 'day' ? 'day' : 'slots';
 
         $textKeys = ['name_fa', 'doctor_name', 'specialty_fa', 'address_fa', 'phone1_fa', 'phone2_fa', 'hours_text_fa', 'map_query', 'seo_title', 'seo_description'];
         foreach ($textKeys as $key) {
@@ -388,6 +389,7 @@ admin_flash();
 
   <div class="card">
     <h2>ساعت کاری هفتگی</h2>
+    <label class="field"><span>شیوهٔ رزرو بیماران</span><select name="booking_mode"><option value="slots">انتخاب روز و ساعت آزاد توسط بیمار</option><option value="day" <?= $val('booking_mode') === 'day' ? 'selected' : '' ?>>انتخاب روز؛ تماس منشی و تعیین ساعت</option></select><span class="hint">منشی از فهرست نوبت‌ها ساعت را پس از تماس ثبت و تأیید می‌کند.</span></label>
     <p class="hint">هر روز حداکثر دو بازه. برای تعطیلی روز، هر دو بازه را خالی بگذارید. قالب: HH:MM (مثلاً 12:00).</p>
     <div class="table-wrap">
       <table>

@@ -1,13 +1,34 @@
 <?php
 declare(strict_types=1);
 
+function ai_panel_key(): string
+{
+    global $CONFIG;
+    $raw = (string) setting('ai_key_encrypted', '');
+    if ($raw === '') return '';
+    $bytes = base64_decode($raw, true);
+    if ($bytes === false || strlen($bytes) < 29 || empty($CONFIG['app_secret'])) return '';
+    $plain = openssl_decrypt(substr($bytes, 28), 'aes-256-gcm', hash('sha256', (string) $CONFIG['app_secret'], true), OPENSSL_RAW_DATA, substr($bytes, 0, 12), substr($bytes, 12, 16));
+    return is_string($plain) ? $plain : '';
+}
+
+function ai_save_panel_key(string $key): void
+{
+    global $CONFIG;
+    if (empty($CONFIG['app_secret'])) throw new RuntimeException('ابتدا app_secret را در فایل خصوصی تنظیم کنید.');
+    $iv = random_bytes(12); $tag = '';
+    $encrypted = openssl_encrypt($key, 'aes-256-gcm', hash('sha256', (string) $CONFIG['app_secret'], true), OPENSSL_RAW_DATA, $iv, $tag);
+    if ($encrypted === false) throw new RuntimeException('ذخیرهٔ امن کلید انجام نشد.');
+    setting_set('ai_key_encrypted', base64_encode($iv . $tag . $encrypted));
+}
+
 function ai_config(): array
 {
     global $CONFIG;
     return [
-        'enabled' => !empty($CONFIG['ai_enabled']) && setting_bool('ai_enabled', true),
-        'base_url' => trim((string) ($CONFIG['ai_base_url'] ?? '')),
-        'api_key' => trim((string) ($CONFIG['ai_api_key'] ?? '')),
+        'enabled' => setting_bool('ai_enabled', !empty($CONFIG['ai_enabled'])),
+        'base_url' => trim((string) setting('ai_base_url', '') ?: (string) ($CONFIG['ai_base_url'] ?? '')),
+        'api_key' => ai_panel_key() ?: trim((string) ($CONFIG['ai_api_key'] ?? '')),
         'model' => trim((string) setting('ai_model', '') ?: (string) ($CONFIG['ai_model'] ?? '')),
         'timeout' => max(2, min(25, (int) ($CONFIG['ai_timeout'] ?? 22))),
         'max_tokens' => max(32, min(2000, (int) ($CONFIG['ai_max_tokens'] ?? 500))),
@@ -73,6 +94,7 @@ function ai_clinic_context(): array
         ],
         'services' => array_map(static fn($s) => ['id' => (int) $s['id'], 'title' => (string) $s['title'], 'duration_min' => (int) $s['duration_min']], $services),
         'prices' => 'ثبت نشده؛ قیمت‌سازی ممنوع است.',
+        'booking_mode' => booking_day_only() ? 'فقط روز را بپرس؛ ساعت لازم نیست. منشی تماس می‌گیرد و ساعت را تعیین می‌کند. در propose_booking مقدار time خالی باشد.' : 'روز و ساعت آزاد انتخاب شود.',
     ];
 }
 
@@ -189,6 +211,7 @@ function ai_usage_log(int $tokens, string $outcome, string $message): void
         foreach (['ai_api_key','ai_proxy_secret','app_secret'] as $key) {
             if (!empty($CONFIG[$key])) $message = str_replace((string) $CONFIG[$key], '[حذف‌شده]', $message);
         }
+        if (ai_config()['api_key'] !== '') $message = str_replace(ai_config()['api_key'], '[حذف‌شده]', $message);
         $stmt->execute([hash_hmac('sha256', client_ip(), $secret), max(0, $tokens), substr($outcome, 0, 32), $store ? normalize_text($message, 1000) : null, date('Y-m-d H:i:s')]);
         $retention = max(1, min(365, (int) setting('ai_retention_days', '30')));
         $cutoff = (new DateTimeImmutable('now', clinic_tz()))->modify('-' . $retention . ' days')->format('Y-m-d H:i:s');
@@ -210,6 +233,9 @@ function ai_safe_reply(string $reply): string
     // Secrets and prompt material must never be reflected, even by a gateway
     // that echoes its input. Never try to recover a reply from leaked content.
     global $CONFIG;
+    foreach ([ai_config()['api_key'], ai_config()['proxy_secret']] as $secret) {
+        if ($secret !== '' && str_contains($reply, $secret)) return ai_phone_fallback();
+    }
     foreach (['ai_api_key', 'ai_proxy_secret', 'app_secret'] as $key) {
         $secret = (string) ($CONFIG[$key] ?? '');
         if ($secret !== '' && str_contains($reply, $secret)) return ai_phone_fallback();

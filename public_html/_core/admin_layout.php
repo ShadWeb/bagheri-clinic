@@ -9,6 +9,7 @@ function admin_nav_items(): array
         'index.php'        => 'داشبورد',
         'appointments.php' => 'نوبت‌ها',
         'services.php'     => 'خدمات',
+        'content.php'      => 'محتوای سایت',
         'settings.php'     => 'تنظیمات',
         'ai.php'           => 'دستیار',
         'updates.php'      => 'به‌روزرسانی سیستم',
@@ -30,13 +31,13 @@ function admin_head(string $title, string $active = ''): void
 <meta name="robots" content="noindex,nofollow">
 <meta name="theme-color" content="#26323B">
 <link rel="icon" href="../favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="../assets/css/admin.css">
+<link rel="stylesheet" href="../assets/css/admin.css?v=<?= e(APP_VERSION) ?>">
 </head>
 <body data-today="<?= e(date('Y-m-d')) ?>">
 <header class="adm-header">
   <div class="adm-container">
     <a class="adm-brand" href="index.php">
-      <span class="mark">🦷</span>
+      <span class="mark" aria-hidden="true">🦷</span>
       <span>پنل مدیریت<small><?= e($clinicName) ?></small></span>
     </a>
     <nav class="adm-nav" aria-label="منوی مدیریت">
@@ -62,7 +63,7 @@ function admin_foot(): void
   </div>
 </main>
 <script src="../assets/js/jalali.js" defer></script>
-<script src="../assets/js/admin.js" defer></script>
+<script src="../assets/js/admin.js?v=<?= e(APP_VERSION) ?>" defer></script>
 </body>
 </html>
 <?php

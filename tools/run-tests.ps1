@@ -38,6 +38,8 @@ $otpMock = $null
 try {
     & $php (Join-Path $PSScriptRoot 'fixture.php')
     if ($LASTEXITCODE -ne 0) { throw 'Fixture setup failed' }
+    & $php (Join-Path $PSScriptRoot 'test_customization.php')
+    if ($LASTEXITCODE -ne 0) { throw 'Customization regressions failed' }
     [IO.File]::WriteAllText((Join-Path $run 'installed.lock'), 'fixture')
     New-Item -ItemType Directory -Path (Join-Path $run 'sessions') | Out-Null
     $server = Start-Process $php -ArgumentList '-d','opcache.enable=0','-d',"`"session.save_path=$run\sessions`"",'-S','127.0.0.1:8010','-t',"`"$root\public_html`"" -WorkingDirectory $root -RedirectStandardOutput (Join-Path $run 'server.out') -RedirectStandardError (Join-Path $run 'server.err') -WindowStyle Hidden -PassThru
@@ -63,6 +65,8 @@ try {
     if ($Browser -and -not $PatientOnly) {
         & node (Join-Path $PSScriptRoot 'browser-check.cjs')
         if ($LASTEXITCODE -ne 0) { throw 'Browser tests failed' }
+        & node (Join-Path $PSScriptRoot 'customization-browser.cjs')
+        if ($LASTEXITCODE -ne 0) { throw 'Customization browser tests failed' }
     }
     & $php (Join-Path $PSScriptRoot 'patient-fixture.php') setup
     if ($LASTEXITCODE -ne 0) { throw 'Patient fixture setup failed' }

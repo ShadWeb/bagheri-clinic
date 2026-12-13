@@ -1,9 +1,44 @@
 <?php
 declare(strict_types=1);
 
+function booking_day_only(): bool
+{
+    return setting('booking_mode', 'slots') === 'day';
+}
+
+// 24:00 is a reserved, non-bookable TIME sentinel for requests awaiting a call.
+// It avoids a schema migration and cannot collide with a valid midnight slot.
+
+function booking_day_available(string $date): bool
+{
+    [$allowed] = date_is_bookable($date);
+    return $allowed && slots_for_date($date) !== [];
+}
+
 function clinic_tz(): DateTimeZone
 {
     return new DateTimeZone('Asia/Tehran');
+}
+
+function schedule_day_request(int $id, string $time): bool
+{
+    $sqlite = db_driver() === 'sqlite';
+    try {
+        if ($sqlite) db()->exec('BEGIN IMMEDIATE');
+        else { db()->beginTransaction(); db()->query("SELECT skey FROM settings WHERE skey = 'weekly_hours' FOR UPDATE")->fetchAll(); }
+        $a = find_appointment($id);
+        if (!$a || $a['status'] !== 'pending' || substr($a['slot_time'], 0, 5) !== '24:00'
+            || !slot_is_available($a['slot_date'], $time, (int) $a['duration_min'], true)) {
+            if ($sqlite) db()->exec('ROLLBACK'); else db()->rollBack();
+            return false;
+        }
+        db()->prepare("UPDATE appointments SET slot_time = ?, active_flag = 1, status = 'confirmed' WHERE id = ?")->execute([$time, $id]);
+        if ($sqlite) db()->exec('COMMIT'); else db()->commit();
+        return true;
+    } catch (Throwable $e) {
+        try { if ($sqlite) db()->exec('ROLLBACK'); elseif (db()->inTransaction()) db()->rollBack(); } catch (Throwable $ignored) {}
+        return false;
+    }
 }
 
 function time_to_min(?string $time): ?int
@@ -251,7 +286,10 @@ function validate_booking(array $in, bool $isAdmin = false): array
     }
 
     $time = en_digits(trim((string) ($in['time'] ?? '')));
-    if (time_to_min($time) === null) {
+    if (!$isAdmin && booking_day_only()) {
+        $time = '';
+        if ($dateOk && !booking_day_available($date)) $errors['date'] = 'این روز برای درخواست نوبت باز نیست.';
+    } elseif (time_to_min($time) === null) {
         $errors['time'] = 'ساعت نوبت را انتخاب کنید.';
     }
 
@@ -299,28 +337,30 @@ function create_appointment(array $in, string $source = 'online', string $status
         }
 
         // Re-check with the lock held: the slot may have been taken milliseconds ago.
-        if (!slot_is_available($date, $time, (int) ($service['duration_min'] ?? setting('slot_minutes', 30)), $isAdmin)) {
+        $dayRequest = !$isAdmin && booking_day_only();
+        if ($dayRequest ? !booking_day_available($date) : !slot_is_available($date, $time, (int) ($service['duration_min'] ?? setting('slot_minutes', 30)), $isAdmin)) {
             if ($sqlite) {
                 db()->exec('ROLLBACK');
             } else {
                 db()->rollBack();
             }
-            return ['ok' => false, 'code' => 409, 'errors' => ['time' => 'این ساعت همین الان رزرو شد. ساعت دیگری انتخاب کنید.']];
+            return ['ok' => false, 'code' => 409, 'errors' => [$dayRequest ? 'date' : 'time' => $dayRequest ? 'این روز دیگر برای درخواست باز نیست؛ روز دیگری انتخاب کنید.' : 'این ساعت همین الان رزرو شد. ساعت دیگری انتخاب کنید.']];
         }
 
         $stmt = db()->prepare(
             'INSERT INTO appointments
              (name, phone, service_id, slot_date, slot_time, note, status, active_flag, source, ip, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)'
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
         $stmt->execute([
             $data['name'],
             $data['phone'],
             (int) $service['id'],
             $date,
-            $time,
+            $dayRequest ? '24:00' : $time,
             $data['note'] !== '' ? $data['note'] : null,
-            in_array($status, ['pending', 'confirmed', 'done'], true) ? $status : 'pending',
+            !$dayRequest && in_array($status, ['pending', 'confirmed', 'done'], true) ? $status : 'pending',
+            $dayRequest ? null : 1,
             $source,
             client_ip(),
             date('Y-m-d H:i:s'),
@@ -402,13 +442,17 @@ function change_appointment_status(int $id, string $status): bool
         }
         $appointment = find_appointment($id);
         if (!$appointment) throw new RuntimeException('Appointment not found');
-        if ($status !== 'cancelled' && empty($appointment['active_flag'])
+        if (substr($appointment['slot_time'], 0, 5) === '24:00' && in_array($status, ['confirmed', 'done'], true)) {
+            if ($sqlite) db()->exec('ROLLBACK'); else db()->rollBack();
+            return false;
+        }
+        if ($status !== 'cancelled' && substr($appointment['slot_time'], 0, 5) !== '24:00' && empty($appointment['active_flag'])
             && !slot_is_available($appointment['slot_date'], substr($appointment['slot_time'], 0, 5), (int) $appointment['duration_min'], true)) {
             if ($sqlite) db()->exec('ROLLBACK'); else db()->rollBack();
             return false;
         }
         $stmt = db()->prepare('UPDATE appointments SET status = ?, active_flag = ? WHERE id = ?');
-        $stmt->execute([$status, $status === 'cancelled' ? null : 1, $id]);
+        $stmt->execute([$status, $status === 'cancelled' || substr($appointment['slot_time'], 0, 5) === '24:00' ? null : 1, $id]);
         if ($sqlite) db()->exec('COMMIT'); else db()->commit();
         return true;
     } catch (Throwable $e) {
@@ -438,8 +482,9 @@ function appointment_public_summary(array $appointment): array
         'service'      => (string) ($appointment['service_title'] ?? ''),
         'date'         => $date,
         'date_fa'      => $date !== '' ? fa_date($date, true) : '',
-        'time'         => $time,
-        'time_fa'      => fa_digits($time),
+        'time'         => $time === '24:00' ? '' : $time,
+        'day_request'  => $time === '24:00',
+        'time_fa'      => $time === '24:00' ? 'هماهنگی تلفنی توسط منشی' : fa_digits($time),
         'weekday_fa'   => $date !== '' ? fa_weekday((int) (new DateTimeImmutable($date . ' 12:00:00', clinic_tz()))->format('w')) : '',
         'duration_min' => (int) ($appointment['duration_min'] ?? 0),
         'status'       => (string) ($appointment['status'] ?? 'pending'),

@@ -3,13 +3,21 @@
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
   const chatLaunch = $('#chat-launch');
+  const welcome = $('#chat-welcome');
+  if (welcome) {
+    try { if (sessionStorage.getItem('clinic-chat-welcome')) welcome.hidden = true; } catch (_) {}
+    const dismiss = () => { welcome.hidden = true; try { sessionStorage.setItem('clinic-chat-welcome', '1'); } catch (_) {} };
+    $('#chat-welcome-close').addEventListener('click', dismiss);
+    if (chatLaunch) chatLaunch.addEventListener('click', dismiss);
+  }
   if (chatLaunch) chatLaunch.addEventListener('click', () => {
     if (window.BagheriChat) { window.BagheriChat.open(); return; }
     if (chatLaunch.dataset.loading) return;
     chatLaunch.dataset.loading = '1';
     chatLaunch.setAttribute('aria-busy', 'true');
-    const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'assets/css/chat.css'; document.head.append(css);
-    const script = document.createElement('script'); script.src = 'assets/js/chat.js';
+    const version = new URL(document.querySelector('script[src*="main.js"]').src).search;
+    const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = 'assets/css/chat.css' + version; document.head.append(css);
+    const script = document.createElement('script'); script.src = 'assets/js/chat.js' + version;
     script.onload = () => { delete chatLaunch.dataset.loading; chatLaunch.removeAttribute('aria-busy'); if (window.BagheriChat) window.BagheriChat.open(); };
     script.onerror = () => { delete chatLaunch.dataset.loading; chatLaunch.removeAttribute('aria-busy'); chatLaunch.querySelector('span').textContent = 'تلاش دوباره'; };
     document.head.append(script);

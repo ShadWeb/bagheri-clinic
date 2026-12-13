@@ -16,7 +16,7 @@ try {
     $stmt->execute([$today]);
     $stats['today'] = (int) $stmt->fetchColumn();
 
-    $stmt = $pdo->prepare("SELECT COUNT(*) FROM appointments WHERE status = 'pending' AND active_flag = 1 AND slot_date >= ?");
+    $stmt = $pdo->prepare("SELECT COUNT(*) FROM appointments WHERE status = 'pending' AND slot_date >= ?");
     $stmt->execute([$today]);
     $stats['pending'] = (int) $stmt->fetchColumn();
 
@@ -28,7 +28,7 @@ try {
 
     $stmt = $pdo->prepare(
         "SELECT a.*, s.title AS service_title FROM appointments a LEFT JOIN services s ON s.id = a.service_id
-         WHERE a.slot_date = ? AND a.active_flag = 1 AND a.status <> 'cancelled'
+         WHERE a.slot_date = ? AND a.status <> 'cancelled'
          ORDER BY a.slot_time ASC"
     );
     $stmt->execute([$today]);
@@ -36,7 +36,7 @@ try {
 
     $stmt = $pdo->prepare(
         "SELECT a.*, s.title AS service_title FROM appointments a LEFT JOIN services s ON s.id = a.service_id
-         WHERE a.slot_date > ? AND a.active_flag = 1 AND a.status <> 'cancelled'
+         WHERE a.slot_date > ? AND a.status <> 'cancelled'
          ORDER BY a.slot_date ASC, a.slot_time ASC LIMIT 10"
     );
     $stmt->execute([$today]);
@@ -77,21 +77,21 @@ admin_flash();
         <tbody>
         <?php foreach ($todayList as $row): ?>
           <tr>
-            <td><?= e(fa_digits(substr((string) $row['slot_time'], 0, 5))) ?></td>
+            <td><?= e(appointment_public_summary($row)['time_fa']) ?></td>
             <td><?= e($row['name']) ?></td>
             <td dir="ltr"><?= e(fa_digits($row['phone'])) ?></td>
             <td><?= e($row['service_title'] ?? '—') ?></td>
             <td><?= admin_status_badge((string) $row['status']) ?></td>
             <td>
               <div class="actions">
-                <?php if ($row['status'] !== 'confirmed'): ?>
+                <?php if ($row['status'] !== 'confirmed' && substr($row['slot_time'], 0, 5) !== '24:00'): ?>
                 <form method="post" action="appointments.php">
                   <?= csrf_field() ?>
                   <input type="hidden" name="action" value="status"><input type="hidden" name="id" value="<?= (int) $row['id'] ?>"><input type="hidden" name="status" value="confirmed"><input type="hidden" name="return" value="index.php">
                   <button class="abtn sm primary" type="submit">تأیید</button>
                 </form>
                 <?php endif; ?>
-                <?php if ($row['status'] !== 'done'): ?>
+                <?php if ($row['status'] !== 'done' && substr($row['slot_time'], 0, 5) !== '24:00'): ?>
                 <form method="post" action="appointments.php">
                   <?= csrf_field() ?>
                   <input type="hidden" name="action" value="status"><input type="hidden" name="id" value="<?= (int) $row['id'] ?>"><input type="hidden" name="status" value="done"><input type="hidden" name="return" value="index.php">
@@ -99,6 +99,7 @@ admin_flash();
                 </form>
                 <?php endif; ?>
                 <a class="abtn sm" href="tel:<?= e($row['phone']) ?>">تماس</a>
+                <?php if (substr($row['slot_time'], 0, 5) === '24:00'): ?><a class="abtn sm primary" href="appointments.php?q=<?= e(rawurlencode($row['phone'])) ?>">تعیین ساعت پس از تماس</a><?php endif; ?>
               </div>
             </td>
           </tr>
@@ -121,7 +122,7 @@ admin_flash();
         <?php foreach ($upcoming as $row): ?>
           <tr>
             <td><?= e(fa_date((string) $row['slot_date'], true)) ?></td>
-            <td><?= e(fa_digits(substr((string) $row['slot_time'], 0, 5))) ?></td>
+            <td><?= e(appointment_public_summary($row)['time_fa']) ?></td>
             <td><?= e($row['name']) ?></td>
             <td><?= e($row['service_title'] ?? '—') ?></td>
             <td><?= admin_status_badge((string) $row['status']) ?></td>

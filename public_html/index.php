@@ -6,6 +6,8 @@ if (!APP_CONFIGURED && is_file(__DIR__ . '/install.php') && !is_file($installLoc
     redirect('install.php');
 }
 require_once APP_ROOT . '/lib/ai.php';
+require_once __DIR__ . '/_core/site_content.php';
+ob_start('site_customize_html');
 
 $name        = (string) setting('name_fa', 'کلینیک دندانپزشکی دکتر رضا باقری');
 $doctor      = (string) setting('doctor_name', 'دکتر رضا باقری');
@@ -100,7 +102,7 @@ if ($instagram !== '') {
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="preload" href="assets/fonts/Vazirmatn-Regular.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="assets/fonts/Vazirmatn-Bold.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="assets/css/style.css">
+<link rel="stylesheet" href="assets/css/style.css?v=<?= e(APP_VERSION) ?>">
 <meta property="og:type" content="website">
 <meta property="og:locale" content="fa_IR">
 <meta property="og:site_name" content="<?= e($name) ?>">
@@ -178,8 +180,8 @@ if ($instagram !== '') {
   <div class="container hero-grid">
     <div>
       <span class="eyebrow rv">دانش روز، کیفیت، تکنولوژی دیجیتال و تجربه</span>
-      <h1 class="rv d1">لبخندی که <em>می‌ماند</em>،<br>با <?= e($doctor) ?></h1>
-      <p class="lead rv d2">سلامت دهان و دندان بخش جدایی‌ناپذیر سلامت عمومی است. ماموریت ما ارائه بهترین خدمات، مراقبت و درمان به شما و خانواده‌تان است؛ از خدمات ترمیمی و زیبایی تا ایمپلنت و جراحی دندان، با تجهیزات دیجیتال.</p>
+      <h1 class="rv d1"><?php if (setting('hero_title', '') !== ''): ?><?= e(setting('hero_title')) ?><?php else: ?>لبخندی که <em>می‌ماند</em>،<br>با <?= e($doctor) ?><?php endif; ?></h1>
+      <p class="lead rv d2"><?= e(setting('hero_description', '') ?: 'سلامت دهان و دندان بخش جدایی‌ناپذیر سلامت عمومی است. ماموریت ما ارائه بهترین خدمات، مراقبت و درمان به شما و خانواده‌تان است؛ از خدمات ترمیمی و زیبایی تا ایمپلنت و جراحی دندان، با تجهیزات دیجیتال.') ?></p>
       <div class="hero-actions rv d2">
         <a href="#booking" class="btn"><svg class="i"><use href="#i-cal"/></svg>دریافت نوبت</a>
         <a href="#services" class="btn ghost">مشاهده خدمات</a>
@@ -203,14 +205,14 @@ if ($instagram !== '') {
     <div class="book-box rv">
       <div class="book-intro">
         <h2>رزرو نوبت آنلاین</h2>
-        <p>خدمت و تاریخ را انتخاب کنید؛ ساعت‌های آزاد را می‌بینید و در چند ثانیه نوبت می‌گیرید.</p>
+        <p><?= booking_day_only() ? 'خدمت و روز دلخواه را انتخاب کنید؛ منشی برای تعیین ساعت و تأیید نوبت با شما تماس می‌گیرد.' : 'خدمت و تاریخ را انتخاب کنید؛ ساعت‌های آزاد را می‌بینید و در چند ثانیه نوبت می‌گیرید.' ?></p>
         <ul class="book-points">
-          <li><svg class="i"><use href="#i-check"/></svg> بدون تماس تلفنی</li>
-          <li><svg class="i"><use href="#i-check"/></svg> نمایش ساعت‌های آزاد</li>
+          <li><svg class="i"><use href="#i-check"/></svg> <?= booking_day_only() ? 'ثبت درخواست روز دلخواه' : 'بدون تماس تلفنی' ?></li>
+          <li><svg class="i"><use href="#i-check"/></svg> <?= booking_day_only() ? 'تماس منشی برای هماهنگی ساعت' : 'نمایش ساعت‌های آزاد' ?></li>
           <li><svg class="i"><use href="#i-check"/></svg> تأیید نهایی توسط کلینیک</li>
         </ul>
       </div>
-      <form class="book-form real-booking" id="bf" novalidate data-max-days="<?= $maxDays ?>" data-today="<?= date('Y-m-d') ?>" data-otp-enabled="<?= $otpEnabled ? '1' : '0' ?>" data-otp-required="<?= $otpRequired ? '1' : '0' ?>" data-patient-mobile="<?= e($patientSession['mobile'] ?? '') ?>" data-patient-name="<?= e($patientSession['name'] ?? '') ?>">
+      <form class="book-form real-booking" id="bf" novalidate data-booking-mode="<?= booking_day_only() ? 'day' : 'slots' ?>" data-max-days="<?= $maxDays ?>" data-today="<?= date('Y-m-d') ?>" data-otp-enabled="<?= $otpEnabled ? '1' : '0' ?>" data-otp-required="<?= $otpRequired ? '1' : '0' ?>" data-patient-mobile="<?= e($patientSession['mobile'] ?? '') ?>" data-patient-name="<?= e($patientSession['name'] ?? '') ?>">
         <?php if ($otpEnabled): ?>
         <div class="otp-box<?= $patientSession ? ' verified' : '' ?>" id="otp-box">
           <div class="otp-head">
@@ -259,7 +261,7 @@ if ($instagram !== '') {
         <div class="cal" id="bk-cal" hidden role="group" aria-label="تقویم انتخاب تاریخ"></div>
 
         <div class="slots-wrap">
-          <div class="slots-head"><b>ساعت نوبت</b><span id="bk-slots-hint">اول تاریخ را انتخاب کنید.</span></div>
+          <div class="slots-head"><b><?= booking_day_only() ? 'هماهنگی ساعت با منشی' : 'ساعت نوبت' ?></b><span id="bk-slots-hint">اول تاریخ را انتخاب کنید.</span></div>
           <div class="slots" id="bk-slots" role="group" aria-label="ساعت‌های آزاد"></div>
           <input type="hidden" name="time" id="bk-time">
         </div>
@@ -288,7 +290,7 @@ if ($instagram !== '') {
 </section>
 
 <!-- TRUST -->
-<section class="trust">
+<section class="trust" id="trust">
   <div class="container trust-grid">
     <div class="tb rv"><div class="ic"><svg class="i"><use href="#i-shield"/></svg></div><b>استاندارد بهداشتی</b></div>
     <div class="tb rv d1"><div class="ic"><svg class="i"><use href="#i-tag"/></svg></div><b>شفافیت هزینه</b></div>
@@ -327,16 +329,17 @@ if ($instagram !== '') {
     <div class="srv-grid">
       <?php foreach ($featured as $i => $service): ?>
       <article class="srv rv <?= $i % 3 === 1 ? 'd1' : ($i % 3 === 2 ? 'd2' : '') ?>">
-        <div class="ph"><div class="im"><img src="assets/img/<?= e($srvImgs[$i % 6]) ?>" width="336" height="207" loading="lazy" alt="<?= e($service['title']) ?>"></div><span class="tag"><svg class="i"><use href="#<?= e($srvIcons[$i % 6]) ?>"/></svg></span></div>
+        <?php $serviceImage = (string) setting('service_image_' . (int) $service['id'], ''); if (!site_image_allowed($serviceImage)) $serviceImage = 'assets/img/' . $srvImgs[$i % 6]; ?>
+        <div class="ph"><div class="im"><img src="<?= e($serviceImage) ?>" width="336" height="207" loading="lazy" alt="<?= e($service['title']) ?>"></div><span class="tag"><svg class="i"><use href="#<?= e($srvIcons[$i % 6]) ?>"/></svg></span></div>
         <h3><?= e($service['title']) ?></h3>
-        <p><?= e([
+        <p><?= e(setting('service_description_' . (int) $service['id'], '') ?: [
             'ایمپلنت دندان' => 'جایگزینی دندان از دست رفته با پایه تیتانیومی، با بررسی وضعیت استخوان و لثه.',
             'جراحی دندان عقل' => 'خارج‌کردن دندان عقل نهفته با رعایت اصول جراحی و حداقل ناراحتی.',
             'ارتودنسی' => 'اصلاح ناهنجاری‌های دندانی و فکی برای رسیدن به ردیف دندان منظم و سالم.',
             'پروتز' => 'جایگزینی دندان‌های از دست رفته با پروتز ثابت و متحرک متناسب با نیاز شما.',
             'انواع پیوند استخوان' => 'بازسازی استخوان فک در موارد کمبود استخوان برای ایجاد بستر مناسب کاشت.',
             'طرح لبخند' => 'لمینیت و کامپوزیت برای لبخندی هماهنگ با فرم صورت و خواسته شما.',
-        ][$service['title']] ?? 'مشاوره و بررسی شرایط شما پیش از انتخاب طرح درمان.') ?></p>
+         ][$service['title']] ?? 'مشاوره و بررسی شرایط شما پیش از انتخاب طرح درمان.') ?></p>
         <a href="#booking" data-pick-service="<?= (int) $service['id'] ?>">رزرو این خدمت<svg class="i"><use href="#i-arrow"/></svg></a>
       </article>
       <?php endforeach; ?>
@@ -352,7 +355,7 @@ if ($instagram !== '') {
 </section>
 
 <!-- ADVANCED -->
-<section class="adv">
+<section class="adv" id="advanced">
   <div class="container">
     <div class="sec-title rv"><span class="eyebrow">جراحی‌های تکمیلی ایمپلنت</span><h2>خدمات <em>دیگر ما</em></h2><p style="color:#bcd6d6">حتی در موارد کمبود استخوان هم راه حل داریم</p></div>
     <div class="adv-grid">
@@ -366,7 +369,7 @@ if ($instagram !== '') {
 </section>
 
 <!-- PROCESS -->
-<section>
+<section id="process">
   <div class="container">
     <div class="sec-title rv"><span class="eyebrow">مسیر درمان</span><h2>چطور از <em>مراقبت</em> می‌کنیم؟</h2></div>
     <div class="steps">
@@ -394,7 +397,7 @@ if ($instagram !== '') {
 </section>
 
 <!-- BRANDS -->
-<section class="brands">
+<section class="brands" id="brands">
   <div class="container">
     <h3>برندهای رایج ایمپلنت</h3>
     <p class="brands-note">انتخاب برند بر اساس طرح درمان و نظر پزشک انجام می‌شود.</p>
@@ -454,7 +457,7 @@ if ($instagram !== '') {
 </section>
 
 <!-- CTA -->
-<section class="cta">
+<section class="cta" id="cta">
   <div class="container">
     <div class="cta-box rv">
       <div><h2>برای داشتن لبخندی زیبا و سالم،<br>امروز نوبت بگیرید</h2><p>مشاوره اولیه با تیم ما، قدم اول مسیر درمان شماست.</p></div>
@@ -547,12 +550,13 @@ if ($instagram !== '') {
 <?php endif; ?>
 
 <?php if (ai_available()): ?>
+<div class="chat-welcome" id="chat-welcome"><button type="button" aria-label="بستن خوشامد دستیار" id="chat-welcome-close">×</button><span>سلام! من هوش مصنوعی دکتر هستم؛ چطور می‌توانم کمکتان کنم؟</span></div>
 <button class="chat-launch" id="chat-launch" type="button" aria-haspopup="dialog" aria-label="گفت‌وگو با دستیار کلینیک" data-csrf="<?= e(csrf_token()) ?>" data-store-text="<?= setting_bool('ai_store_chat_text') ? '1' : '0' ?>"><svg class="i" aria-hidden="true"><use href="#i-chat"/></svg><span>دستیار کلینیک</span></button>
 <?php endif; ?>
 
-<script src="assets/js/main.js" defer></script>
+<script src="assets/js/main.js?v=<?= e(APP_VERSION) ?>" defer></script>
 <script src="assets/js/jalali.js" defer></script>
 <?php if ($otpEnabled): ?><script src="assets/js/patient.js" defer></script><?php endif; ?>
-<script src="assets/js/booking.js" defer></script>
+<script src="assets/js/booking.js?v=<?= e(APP_VERSION) ?>" defer></script>
 </body>
 </html>

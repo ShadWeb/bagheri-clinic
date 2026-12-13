@@ -3,6 +3,7 @@ declare(strict_types=1);
 require __DIR__ . '/../_core/bootstrap.php';
 require __DIR__ . '/../_core/admin_layout.php';
 require_admin();
+require __DIR__ . '/../_core/site_content.php';
 
 $errors = [];
 $old = [];
@@ -37,8 +38,11 @@ if (is_post()) {
                 } else {
                     $stmt = db()->prepare('INSERT INTO services (title, duration_min, is_active, sort) VALUES (?, ?, ?, ?)');
                     $stmt->execute([$title, $duration, $isActive ? 1 : 0, $sort]);
+                    $id = (int) db()->lastInsertId();
                     flash_set('success', 'خدمت جدید اضافه شد.');
                 }
+                setting_set('service_description_' . $id, normalize_text((string) ($_POST['description'] ?? ''), 1500));
+                if (isset($_FILES['image']) && $_FILES['image']['error'] !== UPLOAD_ERR_NO_FILE) setting_set('service_image_' . $id, site_upload_image($_FILES['image']));
                 redirect('services.php');
             } catch (Throwable $e) {
                 app_log('error', 'service save failed', ['error' => $e->getMessage()]);
@@ -112,7 +116,7 @@ admin_flash();
 
 <div class="card">
   <h2><?= $editing ? 'ویرایش خدمت' : 'افزودن خدمت' ?></h2>
-  <form method="post" action="services.php">
+  <form method="post" action="services.php" enctype="multipart/form-data">
     <?= csrf_field() ?>
     <input type="hidden" name="action" value="save">
     <input type="hidden" name="id" value="<?= (int) ($editing['id'] ?? 0) ?>">
@@ -122,6 +126,8 @@ admin_flash();
       <label class="field"><span>ترتیب نمایش</span><input type="number" name="sort" min="0" max="999" value="<?= e($formSort) ?>"></label>
     </div>
     <label class="checkline"><input type="checkbox" name="is_active" value="1" <?= $formActive ? 'checked' : '' ?>> فعال (قابل انتخاب در رزرو آنلاین)</label>
+    <label class="field"><span>توضیح خدمت در سایت</span><textarea name="description" maxlength="1500" rows="3"><?= e($old['description'] ?? setting('service_description_' . (int) ($editing['id'] ?? 0), '')) ?></textarea></label>
+    <label class="field"><span>تصویر خدمت (JPG، PNG یا WebP تا ۵ مگابایت)</span><input type="file" name="image" accept="image/jpeg,image/png,image/webp"></label>
     <button class="abtn primary" type="submit"><?= $editing ? 'ذخیره تغییرات' : 'افزودن خدمت' ?></button>
   </form>
 </div>

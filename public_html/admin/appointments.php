@@ -13,6 +13,11 @@ if (is_post()) {
     admin_require_post();
     $action = (string) ($_POST['action'] ?? '');
     $return = admin_safe_return('appointments.php');
+    if ($action === 'schedule') {
+        $ok = schedule_day_request((int) ($_POST['id'] ?? 0), en_digits(trim((string) ($_POST['time'] ?? ''))));
+        flash_set($ok ? 'success' : 'error', $ok ? 'ساعت هماهنگ‌شده ثبت و نوبت تأیید شد.' : 'ساعت باید آزاد و درخواست در انتظار تماس باشد.');
+        redirect($return);
+    }
 
     if ($action === 'status') {
         $id = (int) ($_POST['id'] ?? 0);
@@ -170,7 +175,7 @@ if (($_GET['export'] ?? '') === 'csv') {
     $csvStmt = db()->prepare("SELECT a.*, s.title AS service_title FROM appointments a LEFT JOIN services s ON s.id=a.service_id WHERE $whereSql ORDER BY a.slot_date DESC, a.slot_time DESC");
     $csvStmt->execute($params);
     while ($row = $csvStmt->fetch()) {
-        $cells = [fa_digits($row['id']), fa_date($row['slot_date']), fa_weekday((int) (new DateTimeImmutable($row['slot_date'], clinic_tz()))->format('w')), fa_digits(substr($row['slot_time'],0,5)), $row['name'], fa_digits($row['phone']), $row['service_title'] ?? '', appointment_status_fa($row['status']), $row['source'] === 'chat' ? 'دستیار' : ($row['source'] === 'admin' ? 'دستی' : 'آنلاین'), fa_datetime($row['created_at']), $row['note'] ?? ''];
+        $cells = [fa_digits($row['id']), fa_date($row['slot_date']), fa_weekday((int) (new DateTimeImmutable($row['slot_date'], clinic_tz()))->format('w')), appointment_public_summary($row)['time_fa'], $row['name'], fa_digits($row['phone']), $row['service_title'] ?? '', appointment_status_fa($row['status']), $row['source'] === 'chat' ? 'دستیار' : ($row['source'] === 'admin' ? 'دستی' : 'آنلاین'), fa_datetime($row['created_at']), $row['note'] ?? ''];
         // Spreadsheet formulas are untrusted input too.
         $cells = array_map(static fn($v) => preg_match('/^[\s]*[=+@-]/u', (string) $v) ? "'" . $v : $v, $cells);
         fputcsv($out, $cells, ',', '"', '');
@@ -279,7 +284,7 @@ if ($errors): ?>
           <tr>
             <td><?= e(fa_digits($row['id'])) ?></td>
             <td><?= e(fa_date((string) $row['slot_date'], true)) ?></td>
-            <td><?= e(fa_digits(substr((string) $row['slot_time'], 0, 5))) ?></td>
+            <td><?= e(appointment_public_summary($row)['time_fa']) ?></td>
             <td>
               <?= e($row['name']) ?>
               <?php if (!empty($row['note'])): ?><br><small title="<?= e($row['note']) ?>">📝 <?= e(mb_substr((string) $row['note'], 0, 28, 'UTF-8')) ?><?= mb_strlen((string) $row['note'], 'UTF-8') > 28 ? '…' : '' ?></small><?php endif; ?>
@@ -291,7 +296,10 @@ if ($errors): ?>
             <td><?= e(fa_datetime((string) ($row['created_at'] ?? ''))) ?></td>
             <td>
               <div class="actions">
-                <?php if ($row['status'] !== 'confirmed' && $row['status'] !== 'done'): ?>
+                <?php if (substr($row['slot_time'], 0, 5) === '24:00' && $row['status'] === 'pending'): ?>
+                <form method="post" class="field"><?= csrf_field() ?><input type="hidden" name="action" value="schedule"><input type="hidden" name="id" value="<?= (int) $row['id'] ?>"><input type="hidden" name="return" value="<?= e($returnQuery) ?>"><label>ساعت هماهنگ‌شده<input type="time" name="time" required></label><button class="abtn sm primary">ثبت ساعت و تأیید</button></form>
+                <?php endif; ?>
+                <?php if (substr($row['slot_time'], 0, 5) !== '24:00' && $row['status'] !== 'confirmed' && $row['status'] !== 'done'): ?>
                   <?php foreach (['confirmed' => 'تأیید', 'done' => 'انجام'] as $newStatus => $label): ?>
                   <form method="post" action="appointments.php">
                     <?= csrf_field() ?>

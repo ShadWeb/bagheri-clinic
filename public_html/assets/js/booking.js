@@ -5,6 +5,7 @@
 
   const form = $('#bf');
   if (!form) return;
+  const dayOnly = form.dataset.bookingMode === 'day';
 
   // ---------- Persian digits ----------
   const J = window.BagheriJalali;
@@ -165,6 +166,7 @@
       const data = await res.json();
       if (request !== slotRequest || dateG !== state.dateG) return;
       if (!data.ok) throw new Error(data.error || 'خطا');
+      if (dayOnly) { setSlotsMessage(data.reason || 'ساعت با تماس منشی هماهنگ می‌شود.', !data.day_available); return; }
       if (!Array.isArray(data.slots) || data.slots.length === 0) {
         setSlotsMessage(data.reason || 'برای این روز ساعت آزادی ثبت نشده است.');
         return;
@@ -210,7 +212,7 @@
     if (!/^09\d{9}$/.test(phoneValue)) { markInvalid(phone); return { error: 'شماره موبایل باید با ۰۹ شروع شود و ۱۱ رقم باشد.' }; }
     if (!service.value) { markInvalid(service); return { error: 'نوع خدمت را انتخاب کنید.' }; }
     if (!state.dateG) { markInvalid(dateInput); return { error: 'تاریخ نوبت را انتخاب کنید.' }; }
-    if (!state.time) { toast('ساعت نوبت را انتخاب کنید.', true); return { error: 'ساعت نوبت را انتخاب کنید.' }; }
+    if (!dayOnly && !state.time) { toast('ساعت نوبت را انتخاب کنید.', true); return { error: 'ساعت نوبت را انتخاب کنید.' }; }
     return {
       payload: {
         name: nameValue,
@@ -233,6 +235,7 @@
 
   function showSuccess(appointment, local) {
     confirmedAppointment = appointment;
+    $('#bk-calendar').hidden = !!appointment.day_request;
     const a = appointment || {};
     const rows = [
       ['نام', a.name || local.name],

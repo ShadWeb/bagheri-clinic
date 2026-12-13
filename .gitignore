@@ -1,5 +1,6 @@
 # secrets & local state
 config.php
+public_html/uploads/
 .env
 storage/*
 !storage/.gitkeep

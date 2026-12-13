@@ -223,6 +223,7 @@ function otp_patient_can_cancel(array $appointment): bool
 {
     $date = (string) ($appointment['slot_date'] ?? '');
     $time = substr((string) ($appointment['slot_time'] ?? ''), 0, 5);
+    if (($appointment['status'] ?? '') === 'pending' && $time === '24:00') return valid_gregorian_date($date) && $date >= date('Y-m-d');
     return ($appointment['status'] ?? '') === 'pending' && (int) ($appointment['active_flag'] ?? 0) === 1
         && valid_gregorian_date($date) && time_to_min($time) !== null
         && $date . ' ' . $time . ':00' > date('Y-m-d H:i:s');
@@ -261,8 +262,8 @@ function otp_patient_cancel(int $id, string $mobile): array
         }
         $now = date('Y-m-d H:i:s');
         $stmt = db()->prepare("UPDATE appointments SET status = 'cancelled', active_flag = NULL
-            WHERE id = ? AND phone = ? AND status = 'pending' AND active_flag = 1
-            AND (slot_date > ? OR (slot_date = ? AND slot_time > ?))");
+            WHERE id = ? AND phone = ? AND status = 'pending' AND (active_flag = 1 OR slot_time IN ('24:00', '24:00:00'))
+            AND (slot_date > ? OR (slot_date = ? AND (slot_time > ? OR slot_time IN ('24:00', '24:00:00'))))");
         $stmt->execute([$id, $mobile, substr($now, 0, 10), substr($now, 0, 10), substr($now, 11)]);
         $result = ['ok' => true];
         if ($stmt->rowCount() !== 1) {

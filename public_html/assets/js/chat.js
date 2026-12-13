@@ -77,7 +77,7 @@
   }
   function render(data) {
     if(data.reply)message(data.reply);
-    if(data.availability){const a=data.availability;if(a.date_fa)message(a.date_fa+'\n'+(a.slots_fa.length?a.slots_fa.join('، '):'ساعت آزادی باقی نمانده است.'));}
+    if(data.availability){const a=data.availability;if(a.date_fa)message(a.date_fa+'\n'+(a.day_request ? (a.day_available ? 'این روز قابل درخواست است؛ ساعت را منشی هماهنگ می‌کند.' : 'این روز برای درخواست باز نیست.') : (a.slots_fa.length?a.slots_fa.join('، '):'ساعت آزادی باقی نمانده است.')));}
     if(data.proposal)proposal(data.proposal);
     if(data.appointment){const a=data.appointment;const el=document.createElement('div');el.className='chat-card';details(el,[['پیگیری',window.BagheriJalali.toFa(a.id)],['نام',a.name],['خدمت',a.service],['تاریخ',a.date_fa],['ساعت',a.time_fa],['وضعیت',a.status_fa]]);messages.append(el);scroll();document.dispatchEvent(new CustomEvent('bagheri:appointment-changed'));}
   }
@@ -92,7 +92,7 @@
   form.onsubmit=(event)=>{event.preventDefault();send(input.value);};
   input.onkeydown=(event)=>{if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing){event.preventDefault();form.requestSubmit();}};
   ['ساعت کاری','نشانی کلینیک','خدمات','رزرو نوبت'].forEach(text=>{const b=document.createElement('button');b.type='button';b.className='chat-chip';b.textContent=text;b.onclick=()=>send(text);dialog.querySelector('.chat-chips').append(b);});
-  message('سلام، من دستیار کلینیک دکتر باقری هستم. برای پرسش دربارهٔ خدمات یا رزرو نوبت در خدمتم.');
+  message('سلام! من هوش مصنوعی دکتر هستم؛ چطور می‌توانم کمکتان کنم؟ می‌توانم دربارهٔ خدمات راهنمایی کنم، زمان‌های آزاد را بررسی کنم و با تأیید شما درخواست نوبت ثبت کنم.');
   dialog.querySelector('.chat-close').onclick=()=>dialog.close();
   const fit=()=>{if(window.visualViewport)dialog.style.setProperty('--chat-height',window.visualViewport.height+'px');};
   if(window.visualViewport)window.visualViewport.addEventListener('resize',fit);
