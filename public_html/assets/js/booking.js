@@ -258,16 +258,25 @@
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (state.loading) return;
     $$('.invalid', form).forEach((el) => el.classList.remove('invalid'));
-    const collected = collect();
+    let collected = collect();
     if (!collected.payload) {
       if (collected.error) toast(collected.error, true);
       return;
     }
     submitBtn.disabled = true;
+    state.loading = true;
     const original = submitBtn.textContent;
     submitBtn.textContent = 'در حال ثبت…';
     try {
+      if (form.dataset.otpRequired === '1') {
+        const auth = window.BagheriPatient;
+        if (!auth) { toast('برای تأیید شماره، صفحه را دوباره بارگذاری کنید.', true); return; }
+        if (!await auth.requireVerification(collected.payload.phone)) return;
+        collected = collect();
+        if (!collected.payload) { toast(collected.error, true); return; }
+      }
       const res = await fetch('api/book.php', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
@@ -278,6 +287,7 @@
       try { data = await res.json(); } catch (err) { data = null; }
       if (!data) throw new Error('پاسخ سرور نامعتبر بود.');
       if (!res.ok || !data.ok) {
+        if (data.otp_required && window.BagheriPatient) await window.BagheriPatient.refresh();
         const errors = data.errors || {};
         if (errors.name) markInvalid($('#bk-name'));
         else if (errors.phone) markInvalid($('#bk-phone'));
@@ -292,10 +302,12 @@
         return;
       }
       showSuccess(data.appointment, collected.local);
+      document.dispatchEvent(new CustomEvent('bagheri:appointment-changed'));
     } catch (err) {
       toast('ارتباط با سرور برقرار نشد. اتصال اینترنت را بررسی کنید.', true);
     } finally {
       submitBtn.disabled = false;
+      state.loading = false;
       submitBtn.textContent = original;
     }
   });
@@ -324,6 +336,7 @@
   const again = $('#bk-again');
   if (again) again.addEventListener('click', () => {
     form.reset();
+    if (window.BagheriPatient) window.BagheriPatient.syncForm();
     state.dateG = '';
     state.selectedJ = null;
     state.time = '';
@@ -347,6 +360,8 @@
     }
     if (e.key === 'Escape') closeCal();
   });
+  // Month navigation replaces its button before the document listener runs.
+  cal.addEventListener('click', (event) => event.stopPropagation());
   document.addEventListener('click', (e) => {
     if (cal.hidden) return;
     if (e.target.closest('.date-field') || e.target.closest('#bk-cal')) return;
@@ -383,4 +398,5 @@
   });
 
   setSlotsMessage('اول تاریخ را انتخاب کنید.');
+  document.addEventListener('bagheri:appointment-changed', () => { if (state.dateG && !form.hidden) loadSlots(state.dateG); });
 })();

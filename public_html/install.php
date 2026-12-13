@@ -3,7 +3,7 @@ declare(strict_types=1);
 require_once __DIR__ . '/_core/bootstrap.php';
 
 /**
- * WordPress-style one-step installer.
+ * Progressive installation wizard; the same endpoint also supports no-JS POSTs.
  *
  * When config.php does not exist yet, tests the database connection, writes
  * APP_ROOT/config.php with a fresh app_secret, creates tables, seeds initial
@@ -127,7 +127,8 @@ function install_test_connection(array $cfg, string &$errorOut): bool
                 $errorOut = 'پوشه storage برای ساخت فایل دیتابیس SQLite قابل ایجاد نیست.';
                 return false;
             }
-            new PDO('sqlite:' . $cfg['sqlite_path'], null, null, $options);
+            $connection = new PDO('sqlite:' . $cfg['sqlite_path'], null, null, $options);
+            install_check_database($connection, 'sqlite');
             return true;
         }
         $m = $cfg['mysql'];
@@ -137,7 +138,8 @@ function install_test_connection(array $cfg, string &$errorOut): bool
             (int) $m['port'],
             $m['db']
         );
-        new PDO($dsn, $m['user'], $m['pass'], $options);
+        $connection = new PDO($dsn, $m['user'], $m['pass'], $options);
+        install_check_database($connection, 'mysql');
         return true;
     } catch (PDOException $e) {
         $msg = $e->getMessage();
@@ -151,7 +153,43 @@ function install_test_connection(array $cfg, string &$errorOut): bool
             $errorOut = 'خطا در اتصال به پایگاه داده: ' . $msg;
         }
         return false;
+    } catch (RuntimeException $e) {
+        $errorOut = 'این پایگاه داده خالی نیست یا شامل جدول‌های برنامهٔ دیگری است. یک دیتابیس خالی انتخاب کنید.';
+        return false;
     }
+}
+
+/** Never install over another application's database. Partial clinic installs can retry. */
+function install_check_database(PDO $connection, string $driver): void
+{
+    $tables = $driver === 'sqlite'
+        ? $connection->query("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")->fetchAll(PDO::FETCH_COLUMN)
+        : $connection->query('SHOW TABLES')->fetchAll(PDO::FETCH_COLUMN);
+    $allowed = ['services', 'appointments', 'settings', 'days_off', 'admins', 'login_attempts', 'ai_usage', 'schema_migrations', 'system_meta'];
+    if (array_diff($tables, $allowed)) throw new RuntimeException('Database contains unrelated tables.');
+}
+
+/** Read-only connection check used by the database step, with the same authorization. */
+if (!$alreadyInstalled && is_post() && ($_POST['action'] ?? '') === 'check_database') {
+    if (!install_request_authorized()) json_out(['ok' => false, 'error' => 'توکن راه‌اندازی معتبر نیست.'], 403);
+    if (!csrf_ok($_POST['csrf'] ?? '')) json_out(['ok' => false, 'error' => 'نشست منقضی شده است. صفحه را تازه کنید.'], 419);
+    $driver = APP_CONFIGURED ? (string) $CONFIG['driver'] : (is_string($_POST['driver'] ?? null) ? $_POST['driver'] : '');
+    $cfg = APP_CONFIGURED ? $CONFIG : [
+        'driver' => $driver, 'sqlite_path' => APP_ROOT . '/storage/clinic.sqlite',
+        'mysql' => ['host' => $_POST['db_host'] ?? '', 'port' => (int) ($_POST['db_port'] ?? 3306),
+            'db' => $_POST['db_name'] ?? '', 'user' => $_POST['db_user'] ?? '', 'pass' => $_POST['db_pass'] ?? ''],
+    ];
+    if (!in_array($driver, ['mysql', 'sqlite'], true)) json_out(['ok' => false, 'error' => 'نوع پایگاه داده معتبر نیست.'], 422);
+    if ($driver === 'mysql') {
+        foreach (['host', 'db', 'user', 'pass'] as $key) {
+            if (!is_string($cfg['mysql'][$key] ?? null)) json_out(['ok' => false, 'error' => 'اطلاعات پایگاه داده معتبر نیست.'], 422);
+        }
+        if (preg_match('/[\s;\x00]/', $cfg['mysql']['host'] . $cfg['mysql']['db']) || $cfg['mysql']['db'] === ''
+            || $cfg['mysql']['port'] < 1 || $cfg['mysql']['port'] > 65535) json_out(['ok' => false, 'error' => 'هاست، پورت یا نام دیتابیس معتبر نیست.'], 422);
+    }
+    $error = '';
+    if (!install_test_connection($cfg, $error)) json_out(['ok' => false, 'error' => $error], 422);
+    json_out(['ok' => true, 'message' => 'اتصال برقرار است. جدول‌ها در مرحلهٔ نصب ساخته می‌شوند؛ مجوز CREATE DATABASE لازم نیست.']);
 }
 
 function install_ddl(string $driver): array
@@ -326,15 +364,15 @@ function install_seed_settings(array $overrides = []): void
 function install_update_seo_domain(string $baseUrl): void
 {
     $clean = rtrim($baseUrl, '/');
-    if ($clean === '' || $clean === 'https://bagheri-clinic.ir') {
+    if ($clean === '') {
         return;
     }
     foreach (['robots.txt', 'sitemap.xml'] as $file) {
         $path = WEB_ROOT . '/' . $file;
         if (is_file($path) && is_writable($path)) {
             $raw = @file_get_contents($path);
-            if (is_string($raw) && str_contains($raw, 'https://bagheri-clinic.ir')) {
-                @file_put_contents($path, str_replace('https://bagheri-clinic.ir', $clean, $raw), LOCK_EX);
+            if (is_string($raw)) {
+                @file_put_contents($path, str_replace(['https://baghericlinic.com', 'https://bagheri-clinic.ir'], $clean, $raw), LOCK_EX);
             }
         }
     }
@@ -394,6 +432,10 @@ if (!$alreadyInstalled && is_post()) {
     }
 
     $installGuard = null;
+    $installationPdo = null;
+    $installationTransaction = false;
+    $installationLockCreated = false;
+    $installationLockHandle = null;
     if (!$errors) {
         try {
             if (!is_dir($storageDir) && !@mkdir($storageDir, 0775, true) && !is_dir($storageDir)) {
@@ -412,7 +454,7 @@ if (!$alreadyInstalled && is_post()) {
             if (!APP_CONFIGURED && file_exists($configPath)) {
                 throw new RuntimeException('Configuration changed. Reload the installer.');
             }
-            if (!extension_loaded('mbstring') || !extension_loaded('openssl')) {
+            if (!extension_loaded('mbstring') || !extension_loaded('openssl') || !extension_loaded('curl') || !extension_loaded('zip')) {
                 throw new RuntimeException('Required PHP extensions are missing.');
             }
 
@@ -489,60 +531,102 @@ if (!$alreadyInstalled && is_post()) {
             }
 
             if (!$errors) {
-            $pdo = db();
-            $driver = db_driver();
-            foreach (install_ddl($driver) as $sql) {
-                $pdo->exec($sql);
-            }
-            require_once APP_ROOT . '/lib/ai.php';
-            if (!chat_schema_ready()) {
-                throw new RuntimeException('Assistant schema unavailable.');
-            }
-
-            $adminCount = (int) $pdo->query('SELECT COUNT(*) FROM admins')->fetchColumn();
-            if ($adminCount > 0) {
-                $errors[] = 'قبلاً یک مدیر ساخته شده است. نصب دوباره مجاز نیست؛ وارد پنل مدیریت شوید و فایل نصب را حذف کنید.';
-            } else {
-                $settingsCount = (int) $pdo->query('SELECT COUNT(*) FROM settings')->fetchColumn();
-                if ($settingsCount === 0) {
-                    install_seed_settings($overrides);
+                $installationPdo = db();
+                $driver = db_driver();
+                install_check_database($installationPdo, $driver);
+                // MySQL DDL commits implicitly; keep it outside the data transaction.
+                foreach (install_ddl($driver) as $sql) {
+                    $installationPdo->exec($sql);
                 }
+                require_once APP_ROOT . '/lib/ai.php';
+                if (!chat_schema_ready()) {
+                    throw new RuntimeException('Assistant schema unavailable.');
+                }
+                require_once APP_ROOT . '/lib/migrations.php';
+                app_migrate($installationPdo, $driver, app_migrations());
 
-                $servicesCount = (int) $pdo->query('SELECT COUNT(*) FROM services')->fetchColumn();
-                if ($servicesCount === 0) {
-                    $stmt = $pdo->prepare('INSERT INTO services (title, duration_min, is_active, sort) VALUES (?, ?, 1, ?)');
-                    foreach (clinic_services() as $i => $service) {
-                        $stmt->execute([
-                            (string) ($service['title'] ?? ''),
-                            max(10, (int) ($service['duration_min'] ?? 30)),
-                            $i,
-                        ]);
+                $adminCount = (int) $installationPdo->query('SELECT COUNT(*) FROM admins')->fetchColumn();
+                if ($adminCount > 0) {
+                    $errors[] = 'قبلاً یک مدیر ساخته شده است. نصب دوباره مجاز نیست؛ وارد پنل مدیریت شوید و فایل نصب را حذف کنید.';
+                } else {
+                    if (!$installationPdo->beginTransaction()) {
+                        throw new RuntimeException('Installation transaction could not be started.');
                     }
-                }
+                    $installationTransaction = true;
+                    $settingsCount = (int) $installationPdo->query('SELECT COUNT(*) FROM settings')->fetchColumn();
+                    if ($settingsCount === 0) {
+                        install_seed_settings($overrides);
+                    }
 
-                $ins = $pdo->prepare('INSERT INTO admins (username, password_hash) VALUES (?, ?)');
-                $ins->execute([$username, password_hash($password, PASSWORD_DEFAULT)]);
+                    $servicesCount = (int) $installationPdo->query('SELECT COUNT(*) FROM services')->fetchColumn();
+                    if ($servicesCount === 0) {
+                        $stmt = $installationPdo->prepare('INSERT INTO services (title, duration_min, is_active, sort) VALUES (?, ?, 1, ?)');
+                        foreach (clinic_services() as $i => $service) {
+                            $stmt->execute([
+                                (string) ($service['title'] ?? ''),
+                                max(10, (int) ($service['duration_min'] ?? 30)),
+                                $i,
+                            ]);
+                        }
+                    }
 
-                if (!empty($CONFIG['base_url'])) {
-                    install_update_seo_domain((string) $CONFIG['base_url']);
-                }
+                    $ins = $installationPdo->prepare('INSERT INTO admins (username, password_hash) VALUES (?, ?)');
+                    $ins->execute([$username, password_hash($password, PASSWORD_DEFAULT)]);
 
-                $lockContents = json_encode([
-                    'installed_at' => date('c'),
-                    'driver'       => $driver,
-                    'admin'        => $username,
-                    'nonce'        => bin2hex(random_bytes(16)),
-                ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
-                if (@file_put_contents($lockFile, $lockContents, LOCK_EX) !== strlen($lockContents)) {
-                    throw new RuntimeException('Installation lock could not be saved. Remove install.php manually.');
+                    $lockContents = json_encode([
+                        'installed_at' => date('c'),
+                        'driver'       => $driver,
+                        'admin'        => $username,
+                        'nonce'        => bin2hex(random_bytes(16)),
+                    ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+                    $installationLockHandle = @fopen($lockFile, 'x+b');
+                    if (!$installationLockHandle) {
+                        throw new RuntimeException('Installation lock could not be created.');
+                    }
+                    $installationLockCreated = true;
+                    $offset = 0;
+                    while ($offset < strlen($lockContents)) {
+                        $written = @fwrite($installationLockHandle, substr($lockContents, $offset));
+                        if ($written === false || $written === 0) {
+                            throw new RuntimeException('Installation lock could not be saved.');
+                        }
+                        $offset += $written;
+                    }
+                    if (!@fflush($installationLockHandle)) {
+                        throw new RuntimeException('Installation lock could not be flushed.');
+                    }
+                    $closed = @fclose($installationLockHandle);
+                    $installationLockHandle = null;
+                    if (!$closed || !$installationPdo->commit()) {
+                        throw new RuntimeException('Installation could not be finalized.');
+                    }
+                    $installationTransaction = false;
+
+                    $_SESSION['install_receipt'] = hash('sha256', $lockContents);
+                    $_SESSION['install_completed_at'] = time();
+                    $done = true;
+                    if (!empty($CONFIG['base_url'])) {
+                        install_update_seo_domain((string) $CONFIG['base_url']);
+                    }
+                    app_log('info', 'installation completed', ['driver' => $driver, 'admin' => $username]);
                 }
-                $_SESSION['install_receipt'] = hash('sha256', $lockContents);
-                $_SESSION['install_completed_at'] = time();
-                $done = true;
-                app_log('info', 'installation completed', ['driver' => $driver, 'admin' => $username]);
-            }
             }
         } catch (Throwable $e) {
+            if (is_resource($installationLockHandle)) {
+                @fclose($installationLockHandle);
+                $installationLockHandle = null;
+            }
+            if ($installationTransaction && $installationPdo instanceof PDO) {
+                try {
+                    if ($installationPdo->inTransaction() && $installationPdo->rollBack() && $installationLockCreated) {
+                        // Remove only the lock created by this failed transaction.
+                        @unlink($lockFile);
+                    }
+                } catch (Throwable $rollbackError) {
+                    // Retain the lock if the database outcome cannot be confirmed.
+                    app_log('error', 'installation rollback failed', ['type' => get_class($rollbackError)]);
+                }
+            }
             app_log('error', 'installation failed', ['error' => $e->getMessage()]);
             $errors[] = 'نصب ناموفق بود: ' . $e->getMessage();
         } finally {
@@ -563,7 +647,7 @@ $configuredDriver = $configExists ? ($CONFIG['driver'] ?? '') : '';
 $driverOk = $configExists
     ? ($configuredDriver === 'sqlite' ? $hasSqlite : $hasMysql)
     : ($hasMysql || $hasSqlite);
-$extOk = extension_loaded('mbstring') && extension_loaded('json') && extension_loaded('openssl');
+$extOk = extension_loaded('mbstring') && extension_loaded('json') && extension_loaded('openssl') && extension_loaded('curl') && extension_loaded('zip');
 $storageWritable = is_dir($storageDir) ? is_writable($storageDir) : is_writable(APP_ROOT);
 $rootWritable = is_writable(APP_ROOT);
 $setupTokenReady = install_setup_token() !== '';
@@ -584,6 +668,7 @@ $selectedDriver = (string) ($_POST['driver'] ?? ($hasMysql ? 'mysql' : 'sqlite')
 .ltr{direction:ltr;text-align:left}
 .btn-row{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
 .code-box{width:100%;min-height:190px;font-family:Consolas,monospace;font-size:12px;direction:ltr;text-align:left;background:#f4f6f7;border:1.5px solid var(--gray);border-radius:11px;padding:10px 12px;color:var(--ink)}
+.install-steps{display:flex;list-style:none;gap:8px;flex-wrap:wrap;padding:0;margin:18px 0}.install-steps li{padding:6px 10px;border-radius:8px;background:var(--bg);font-size:12px}.install-steps [aria-current]{background:var(--accent);color:#fff}fieldset.install-step{border:0;padding:0;margin:0;min-width:0}.install-step[hidden]{display:none}.install-review{line-height:2;font-size:14px}.install-feedback{white-space:pre-line}
 </style>
 </head>
 <body>
@@ -625,7 +710,7 @@ $selectedDriver = (string) ($_POST['driver'] ?? ($hasMysql ? 'mysql' : 'sqlite')
       <ul class="checklist">
         <li><span>نسخه PHP 8.1+</span><span class="<?= $phpOk ? 'ok' : 'bad' ?>"><?= e(PHP_VERSION) ?></span></li>
         <li><span>درایورهای PDO (<?= e(implode(' / ', array_filter([$hasMysql ? 'MySQL' : '', $hasSqlite ? 'SQLite' : ''])) ?: 'هیچ‌کدام') ?>)</span><span class="<?= $driverOk ? 'ok' : 'bad' ?>"><?= $driverOk ? 'آماده' : 'نیاز به بررسی' ?></span></li>
-        <li><span>افزونه‌های mbstring / json / openssl</span><span class="<?= $extOk ? 'ok' : 'bad' ?>"><?= $extOk ? 'فعال' : 'ناقص' ?></span></li>
+        <li><span>افزونه‌های mbstring / json / openssl / curl / zip</span><span class="<?= $extOk ? 'ok' : 'bad' ?>"><?= $extOk ? 'فعال' : 'ناقص' ?></span></li>
         <li><span>پوشه storage قابل نوشتن</span><span class="<?= $storageWritable ? 'ok' : 'bad' ?>"><?= $storageWritable ? 'بله' : 'نه' ?></span></li>
         <li>
           <span>فایل تنظیمات (config.php)</span>
@@ -653,9 +738,14 @@ $selectedDriver = (string) ($_POST['driver'] ?? ($hasMysql ? 'mysql' : 'sqlite')
       <?php endif; ?>
 
       <?php if ($canRunInstall): ?>
-      <form method="post" autocomplete="off">
+      <form method="post" autocomplete="off" id="install-form" data-configured="<?= $configExists ? '1' : '0' ?>">
+        <ol class="install-steps" aria-label="مراحل نصب"><li>۱. دسترسی</li><li>۲. پایگاه داده</li><li>۳. کلینیک و مدیر</li><li>۴. نصب</li></ol>
         <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
+        <fieldset class="install-step" data-step="0"><legend class="install-sec">۱. تأیید دسترسی راه‌اندازی</legend>
         <label class="field"><span>توکن راه‌اندازی خصوصی سرور</span><input class="ltr" type="password" name="install_token" required minlength="64" maxlength="64" autocomplete="off"><span class="hint">توکن را از تنظیمات خصوصی هاست وارد کنید.</span></label>
+        </fieldset>
+        <fieldset class="install-step" data-step="1"><legend class="install-sec">۲. اتصال پایگاه داده</legend>
+        <p class="hint">از یک دیتابیس خالیِ ساخته‌شده در cPanel یا DirectAdmin استفاده کنید. نصب جدول‌ها را خودکار می‌سازد و به مجوز CREATE DATABASE نیاز ندارد.</p>
 
         <?php if (!$configExists): ?>
           <div class="install-sec">۱. اتصال به پایگاه داده</div>
@@ -681,11 +771,14 @@ $selectedDriver = (string) ($_POST['driver'] ?? ($hasMysql ? 'mysql' : 'sqlite')
 
           <label class="field">
             <span>نشانی نهایی سایت (URL)</span>
-            <input class="ltr" name="base_url" required value="<?= e($_POST['base_url'] ?? $detectedBaseUrl) ?>" placeholder="https://bagheri-clinic.ir">
+            <input class="ltr" name="base_url" required value="<?= e($_POST['base_url'] ?? $detectedBaseUrl) ?>" placeholder="https://baghericlinic.com">
             <span class="hint">به‌صورت خودکار از دامنه فعلی تشخیص داده شد؛ در صورت نیاز اصلاح کنید.</span>
           </label>
         <?php endif; ?>
+        <?php if ($configExists): ?><div class="alert info">از اتصال <?= e($configuredDriver) ?> در config.php خصوصی استفاده می‌شود. اطلاعات ورود دیتابیس نمایش داده نمی‌شوند.</div><?php endif; ?>
+        </fieldset>
 
+        <fieldset class="install-step" data-step="2"><legend class="install-sec">۳. کلینیک و حساب مدیر</legend>
         <div class="install-sec"><?= $configExists ? '۱' : '۲' ?>. اطلاعات کلینیک</div>
         <div class="grid2">
           <label class="field"><span>نام کلینیک</span><input name="name_fa" required value="<?= e($_POST['name_fa'] ?? ($clinicDefaults['name_fa'] ?? 'کلینیک دندانپزشکی دکتر رضا باقری')) ?>"></label>
@@ -703,19 +796,17 @@ $selectedDriver = (string) ($_POST['driver'] ?? ($hasMysql ? 'mysql' : 'sqlite')
           <label class="field"><span>رمز عبور (حداقل ۸ کاراکتر)</span><input class="ltr" type="password" name="password" required minlength="8" autocomplete="new-password"></label>
           <label class="field"><span>تکرار رمز عبور</span><input class="ltr" type="password" name="password_confirm" required minlength="8" autocomplete="new-password"></label>
         </div>
+        </fieldset>
+        <fieldset class="install-step" data-step="3"><legend class="install-sec">۴. بررسی و نصب نهایی</legend>
+        <div id="install-review" class="install-review"></div>
+        <p class="hint">با نصب، تنظیمات خصوصی، همهٔ جدول‌ها و حساب مدیر ساخته می‌شوند و نصب قفل می‌شود. اطلاعات اتصال و رمزها در خلاصه نمایش داده نمی‌شوند.</p>
+        </fieldset>
+        <p id="install-feedback" class="alert install-feedback" role="status" hidden></p>
+        <div class="btn-row"><button class="abtn" type="button" id="install-back" hidden>مرحله قبل</button><button class="abtn primary" type="button" id="install-next" hidden>ادامه</button></div>
 
-        <button class="abtn primary" type="submit" style="width:100%;min-height:48px;margin-top:6px">پیکربندی خودکار و نصب نهایی</button>
+        <button class="abtn primary" id="install-submit" type="submit" style="width:100%;min-height:48px;margin-top:6px">پیکربندی خودکار و نصب نهایی</button>
       </form>
-      <script>
-      (function(){
-        var sel = document.getElementById('inst-driver');
-        var box = document.getElementById('mysql-fields');
-        if (!sel || !box) return;
-        function sync(){ box.style.display = sel.value === 'mysql' ? '' : 'none'; }
-        sel.addEventListener('change', sync);
-        sync();
-      })();
-      </script>
+      <script src="assets/js/install.js" defer></script>
       <?php else: ?>
         <div class="alert">تا رفع موارد قرمز در فهرست بالا، نصب غیرفعال است.</div>
       <?php endif; ?>

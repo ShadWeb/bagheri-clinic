@@ -74,3 +74,14 @@ CREATE TABLE IF NOT EXISTS ai_usage (
   PRIMARY KEY (id),
   KEY idx_ai_usage_created (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS schema_migrations (
+  id INT UNSIGNED NOT NULL PRIMARY KEY,
+  checksum CHAR(64) NOT NULL,
+  applied_at DATETIME NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS system_meta (
+  skey VARCHAR(64) NOT NULL PRIMARY KEY,
+  svalue TEXT NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -4,7 +4,8 @@ declare(strict_types=1);
 // Resolve paths: public_html/_core -> APP_ROOT is one level above public_html.
 define('WEB_ROOT', dirname(__DIR__));
 define('APP_ROOT', dirname(WEB_ROOT));
-define('APP_VERSION', '1.0.0');
+$release = json_decode((string) @file_get_contents(APP_ROOT . '/version.json'), true);
+define('APP_VERSION', is_array($release) && preg_match('/\A\d+\.\d+\.\d+\z/', (string) ($release['version'] ?? '')) ? $release['version'] : '1.0.0');
 
 $configFile = APP_ROOT . '/config.php';
 $CONFIG = is_file($configFile) ? require $configFile : [];
@@ -19,6 +20,8 @@ if (in_array(PHP_SAPI, ['cli', 'cli-server'], true) && getenv('BAGHERI_TEST_CONF
     }
 }
 define('APP_CONFIGURED', !empty($CONFIG['driver']));
+require_once APP_ROOT . '/lib/maintenance.php';
+app_update_request_lock();
 
 $debug = !empty($CONFIG['debug']);
 ini_set('display_errors', $debug ? '1' : '0');

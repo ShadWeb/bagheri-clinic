@@ -19,12 +19,12 @@ if (!is_string($input['website'] ?? '') || trim((string) ($input['website'] ?? '
     json_out(['ok' => false, 'error' => 'درخواست نامعتبر است.'], 400);
 }
 
-$mobile = normalize_phone((string) ($input['mobile'] ?? ''));
+$mobile = normalize_phone(is_string($input['mobile'] ?? null) ? $input['mobile'] : '');
 if (!is_valid_mobile($mobile)) {
     json_out(['ok' => false, 'error' => 'شماره موبایل معتبر نیست.'], 422);
 }
 
-$code = en_digits(trim((string) ($input['code'] ?? '')));
+$code = en_digits(trim(is_string($input['code'] ?? null) ? $input['code'] : ''));
 if (!preg_match('/^\d{4,10}$/', $code)) {
     json_out(['ok' => false, 'error' => 'کد تأیید پیامکی را به‌درستی وارد کنید.'], 422);
 }
@@ -36,10 +36,15 @@ if (!rate_limit_ok($bucket, 5, 600, true, true)) {
 
 $result = otp_verify_code($mobile, $code);
 if (!$result['ok']) {
-    json_out(['ok' => false, 'error' => $result['error']], $result['code']);
+    json_out(['ok' => false, 'error' => $result['error'], 'otp_expired' => $result['otp_expired'] ?? false], $result['code']);
 }
 
-$appointments = db_ready() ? otp_patient_appointments($mobile) : [];
+$appointments = null;
+try {
+    $appointments = otp_patient_appointments($mobile);
+} catch (Throwable $e) {
+    app_log('warning', 'patient dashboard unavailable after login', ['type' => get_class($e)]);
+}
 
 json_out([
     'ok'           => true,

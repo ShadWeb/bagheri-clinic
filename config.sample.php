@@ -14,7 +14,7 @@ return [
         'charset' => 'utf8mb4',
     ],
     'timezone'    => 'Asia/Tehran',
-    'base_url'    => 'https://bagheri-clinic.ir',
+    'base_url'    => 'https://baghericlinic.com',
     'debug'       => false,
     // Generate once: php -r "echo bin2hex(random_bytes(32));"
     'app_secret'  => 'GENERATE_A_LONG_RANDOM_SECRET',
@@ -23,6 +23,8 @@ return [
     'install_token' => '',
     'admin_session_idle_timeout' => 1800,     // 30 minutes without admin activity
     'admin_session_absolute_timeout' => 28800, // 8 hours, even with activity
+    // Optional verification-key override; this path stays outside public_html.
+    // 'update_public_key' => __DIR__ . '/lib/update-public.pem',
     'log_path'    => __DIR__ . '/storage/logs/app.log',
     'rate_limit'  => ['max' => 5, 'window' => 3600],
     // Patient SMS OTP verification (approagency.ir)

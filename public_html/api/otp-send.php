@@ -19,16 +19,16 @@ if (!is_string($input['website'] ?? '') || trim((string) ($input['website'] ?? '
     json_out(['ok' => true, 'cooldown' => 60, 'message' => 'کد تأیید پیامکی ارسال شد.']);
 }
 
-$mobile = normalize_phone((string) ($input['mobile'] ?? ''));
+$mobile = normalize_phone(is_string($input['mobile'] ?? null) ? $input['mobile'] : '');
 if (!is_valid_mobile($mobile)) {
     json_out(['ok' => false, 'error' => 'شماره موبایل باید با ۰۹ شروع شود و ۱۱ رقم باشد.'], 422);
 }
 
-$pending = $_SESSION['otp_pending'] ?? null;
+$pending = otp_pending();
 if (is_array($pending) && ($pending['mobile'] ?? '') === $mobile) {
-    $elapsed = time() - (int) ($pending['sent_at'] ?? 0);
-    if ($elapsed >= 0 && $elapsed < 60) {
-        $wait = 60 - $elapsed;
+    if ($pending['cooldown'] > 0) {
+        $wait = $pending['cooldown'];
+        header('Retry-After: ' . $wait);
         json_out(['ok' => false, 'cooldown' => $wait, 'error' => 'لطفاً ' . fa_digits($wait) . ' ثانیه دیگر برای ارسال مجدد صبر کنید.'], 429);
     }
 }
@@ -40,7 +40,8 @@ if (!rate_limit_ok('otp-send-ip|' . client_ip(), 10, 3600, true, true)
 
 $result = otp_send_code($mobile);
 if (!$result['ok']) {
-    json_out(['ok' => false, 'error' => $result['error']], $result['code']);
+    if (!empty($result['cooldown'])) header('Retry-After: ' . (int) $result['cooldown']);
+    json_out(['ok' => false, 'error' => $result['error'], 'cooldown' => $result['cooldown'] ?? 0], $result['code']);
 }
 
 json_out([

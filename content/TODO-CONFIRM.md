@@ -32,7 +32,7 @@ therefore **not displayed** on the site (or shown as an explicit placeholder).
 - [ ] Prices — not shown anywhere
 
 ## 4. Technical
-- [ ] Replace assumed domain `https://bagheri-clinic.ir` in `content/clinic.json`, `sitemap.xml`, `robots.txt`, and `base_url` in `config.php`
+- [x] Production domain `https://baghericlinic.com` configured in deployment defaults, sitemap and robots; the installer writes the private `base_url`.
 - [ ] After `install.php` succeeds: delete `public_html/install.php` from the server (the lock file alone is not a substitute)
 - [ ] Enter the real landline/mobile in admin «تنظیمات» (display text **and** the digits used for `tel:` links); until then the site shows ۰۲۱-XXXXXXXX
 - [ ] Enter real coordinates in admin «تنظیمات» to enable the click-to-load map

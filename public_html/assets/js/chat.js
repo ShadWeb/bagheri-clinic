@@ -27,7 +27,7 @@
     try {
       const res = await fetch('api/chat.php', { method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json',Accept:'application/json'}, signal:controller.signal, body:JSON.stringify({ csrf:launch.dataset.csrf, website:'', ...payload }) });
       const data = await res.json();
-      if (!res.ok || !data.ok) throw Error(data.error || 'پاسخ دریافت نشد. کمی بعد دوباره تلاش کنید.');
+      if (!res.ok || !data.ok) { const error=Error(data.error || 'پاسخ دریافت نشد. کمی بعد دوباره تلاش کنید.');error.data=data;throw error; }
       return data;
     } catch (error) {
       if (error.name === 'AbortError') throw Error('پاسخ کمی طول کشید. دوباره تلاش کنید یا از فرم رزرو استفاده کنید.');
@@ -49,9 +49,24 @@
     const edit=document.createElement('button');edit.type='button';edit.className='chat-edit';edit.textContent='ویرایش';actions.append(confirm,edit);el.append(actions);messages.append(el);
     confirm.onclick=async()=>{
       if(busy)return;setBusy(true);confirm.disabled=edit.disabled=true;
-      try { const data=await request({operation:'confirm',proposal_token:card.token});el.remove();activeCard=null;render(data); }
+      try {
+        let data;
+        try { data=await request({operation:'confirm',proposal_token:card.token}); }
+        catch(error) {
+          if(!error.data || !error.data.otp_required || !window.BagheriPatient) throw error;
+          dialog.close();
+          const verified=await window.BagheriPatient.requireVerification(error.data.mobile || card.phone);
+          dialog.showModal();
+          if(!verified) return;
+          // Verification opens access; the patient explicitly confirms the card again.
+          if(activeCard===el) message('شماره تأیید شد. اطلاعات کارت را بررسی و دوباره «تأیید و ثبت نوبت» را بزنید.');
+          else message('شماره تأیید شد. پس از تغییر حساب، درخواست نوبت تازه‌ای با همین شماره بنویسید.');
+          return;
+        }
+        el.remove();activeCard=null;render(data);
+      }
       catch(error){message(error.message,'error');confirm.disabled=edit.disabled=false;}
-      finally{setBusy(false);scroll();}
+      finally{setBusy(false);if(activeCard===el){confirm.disabled=edit.disabled=false;confirm.focus();}else if(dialog.open)input.focus();scroll();}
     };
     edit.onclick=async()=>{
       if(busy)return;setBusy(true);
@@ -64,7 +79,7 @@
     if(data.reply)message(data.reply);
     if(data.availability){const a=data.availability;if(a.date_fa)message(a.date_fa+'\n'+(a.slots_fa.length?a.slots_fa.join('، '):'ساعت آزادی باقی نمانده است.'));}
     if(data.proposal)proposal(data.proposal);
-    if(data.appointment){const a=data.appointment;const el=document.createElement('div');el.className='chat-card';details(el,[['پیگیری',window.BagheriJalali.toFa(a.id)],['نام',a.name],['خدمت',a.service],['تاریخ',a.date_fa],['ساعت',a.time_fa],['وضعیت',a.status_fa]]);messages.append(el);scroll();}
+    if(data.appointment){const a=data.appointment;const el=document.createElement('div');el.className='chat-card';details(el,[['پیگیری',window.BagheriJalali.toFa(a.id)],['نام',a.name],['خدمت',a.service],['تاریخ',a.date_fa],['ساعت',a.time_fa],['وضعیت',a.status_fa]]);messages.append(el);scroll();document.dispatchEvent(new CustomEvent('bagheri:appointment-changed'));}
   }
   async function send(text, retry=false) {
     if(busy || !text.trim())return;
@@ -82,4 +97,9 @@
   const fit=()=>{if(window.visualViewport)dialog.style.setProperty('--chat-height',window.visualViewport.height+'px');};
   if(window.visualViewport)window.visualViewport.addEventListener('resize',fit);
   window.BagheriChat={open(){dialog.showModal();fit();}};
+  document.addEventListener('bagheri:patient-changed',(event)=>{
+    if(event.detail.patient && !event.detail.changedAccount)return;
+    messages.replaceChildren();activeCard=null;
+    message('برای رزرو یا مشاهده نوبت‌های خود با شماره موبایل وارد شوید.');
+  });
 })();

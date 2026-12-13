@@ -99,6 +99,8 @@ function rate_limit_ok(string $bucket, int $max, int $window, bool $consume = tr
     $guard = null;
     $output = null;
     $temporary = null;
+    $newBucket = false;
+    $persisted = false;
     try {
         if ($max < 1 || $window < 1) {
             throw new RuntimeException('Invalid rate limiter configuration.');
@@ -111,9 +113,18 @@ function rate_limit_ok(string $bucket, int $max, int $window, bool $consume = tr
         if (!$guard || !@flock($guard, LOCK_EX)) {
             throw new RuntimeException('Rate limiter lock unavailable.');
         }
-        clearstatcache(true, $file);
         $hits = [];
-        if (file_exists($file)) {
+        // A failed stat is ambiguous: it must never mean an empty counter.
+        // Exclusive creation proves absence without truncating existing state.
+        $output = @fopen($file, 'x+b');
+        if ($output) {
+            $newBucket = true;
+            $closed = @fclose($output);
+            $output = null;
+            if (!$closed) {
+                throw new RuntimeException('Rate limiter initialization failed.');
+            }
+        } else {
             $raw = @file_get_contents($file);
             if ($raw === false) {
                 throw new RuntimeException('Rate limiter read failed.');
@@ -159,6 +170,7 @@ function rate_limit_ok(string $bucket, int $max, int $window, bool $consume = tr
             throw new RuntimeException('Rate limiter replacement failed.');
         }
         $temporary = null;
+        $persisted = true;
         return true;
     } catch (Throwable $e) {
         app_log('warning', 'rate limiter unavailable', ['bucket_hash' => hash('sha256', $bucket), 'type' => get_class($e)]);
@@ -169,6 +181,10 @@ function rate_limit_ok(string $bucket, int $max, int $window, bool $consume = tr
         }
         if ($temporary !== null) {
             @unlink($temporary);
+        }
+        if ($newBucket && !$persisted) {
+            // Remove only our uncommitted placeholder, under the same lock.
+            @unlink($file);
         }
         if (is_resource($guard)) {
             @flock($guard, LOCK_UN);

@@ -5,4 +5,4 @@ Disallow: /api/
 Disallow: /install.php
 Disallow: /_core/
 
-Sitemap: https://bagheri-clinic.ir/sitemap.xml
+Sitemap: https://baghericlinic.com/sitemap.xml

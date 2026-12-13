@@ -164,7 +164,7 @@ if ($instagram !== '') {
         <span class="tel" title="شماره در انتظار تأیید"><svg class="i"><use href="#i-phone"/></svg><span dir="ltr"><?= e($phoneDisplay) ?></span></span>
       <?php endif; ?>
       <?php if ($otpEnabled): ?>
-      <button type="button" class="btn ghost nav-patient" id="patient-btn" style="padding:10px 16px"><?= $patientSession ? 'نوبت‌های من (' . e(fa_digits($patientSession['mobile'])) . ')' : 'ورود بیمار' ?></button>
+      <button type="button" class="btn ghost nav-patient" id="patient-btn" aria-haspopup="dialog" aria-controls="patient-modal" style="padding:10px 16px"><?= $patientSession ? 'نوبت‌های من (' . e(fa_digits($patientSession['mobile'])) . ')' : 'ورود بیمار' ?></button>
       <?php endif; ?>
       <a href="#booking" class="btn" style="padding:11px 24px">رزرو نوبت</a>
       <button class="menu-btn" id="mb" aria-label="منو" aria-expanded="false"><svg class="i"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
@@ -219,11 +219,11 @@ if ($instagram !== '') {
           </div>
           <div id="otp-step-auth"<?= $patientSession ? ' hidden' : '' ?>>
             <div class="otp-row">
-              <input type="tel" id="otp-phone" inputmode="numeric" maxlength="14" placeholder="شماره موبایل (۰۹...)" aria-label="شماره موبایل برای ارسال کد">
+              <input type="tel" id="otp-phone" inputmode="numeric" autocomplete="tel" maxlength="14" placeholder="شماره موبایل (۰۹...)" aria-label="شماره موبایل برای ارسال کد" aria-describedby="otp-message">
               <button type="button" class="btn" id="otp-send">ارسال کد</button>
             </div>
             <div class="otp-row" id="otp-code-row" hidden>
-              <input type="text" id="otp-code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="کد تأیید پیامکی" aria-label="کد تأیید پیامکی">
+              <input type="text" id="otp-code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="کد تأیید پیامکی" aria-label="کد تأیید پیامکی" aria-describedby="otp-message">
               <button type="button" class="btn" id="otp-verify">تأیید و ورود</button>
             </div>
             <span class="otp-timer" id="otp-timer" hidden></span>
@@ -235,6 +235,7 @@ if ($instagram !== '') {
               <button type="button" class="btn ghost" id="otp-logout">تغییر شماره</button>
             </div>
           </div>
+          <p class="patient-message" id="otp-message" role="status" aria-live="polite" hidden></p>
         </div>
         <?php endif; ?>
         <div class="bk-grid">
@@ -280,6 +281,7 @@ if ($instagram !== '') {
           <?php if ($whatsapp !== ''): ?><a class="btn ghost" href="https://wa.me/<?= e($whatsapp) ?>" target="_blank" rel="noopener">واتساپ</a><?php endif; ?>
         </div>
         <button class="btn ghost" type="button" id="bk-again">رزرو نوبت دیگر</button>
+        <?php if ($otpEnabled): ?><button class="btn ghost" type="button" id="bk-my-appts">مشاهده نوبت‌های من</button><?php endif; ?>
       </div>
     </div>
   </div>
@@ -497,6 +499,7 @@ if ($instagram !== '') {
 </footer>
 
 <div class="mobile-bar" id="mobile-bar">
+  <?php if ($otpEnabled): ?><button type="button" class="mb-call" id="patient-mobile-btn" aria-haspopup="dialog" aria-controls="patient-modal">حساب بیمار</button><?php endif; ?>
   <?php if ($hasPhone): ?>
     <a class="mb-call" href="tel:<?= e($phoneRaw) ?>"><svg class="i"><use href="#i-phone"/></svg>تماس</a>
   <?php else: ?>
@@ -518,23 +521,27 @@ if ($instagram !== '') {
     <div id="pm-auth"<?= $patientSession ? ' hidden' : '' ?>>
       <p style="font-size:13.5px;margin-bottom:10px">برای مشاهده نوبت‌های خود یا رزرو سریع نوبت مشاوره، شماره موبایل خود را وارد و کد پیامکی را تأیید کنید.</p>
       <div class="otp-row">
-        <input type="tel" id="pm-phone" inputmode="numeric" maxlength="14" placeholder="شماره موبایل (۰۹...)" aria-label="شماره موبایل">
+        <input type="tel" id="pm-phone" inputmode="numeric" autocomplete="tel" maxlength="14" placeholder="شماره موبایل (۰۹...)" aria-label="شماره موبایل" aria-describedby="pm-message-auth">
         <button type="button" class="btn" id="pm-send">ارسال کد</button>
       </div>
       <div class="otp-row" id="pm-code-row" hidden>
-        <input type="text" id="pm-code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="کد تأیید پیامکی" aria-label="کد تأیید">
+        <input type="text" id="pm-code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="کد تأیید پیامکی" aria-label="کد تأیید" aria-describedby="pm-message-auth">
         <button type="button" class="btn" id="pm-verify">ورود</button>
       </div>
       <span class="otp-timer" id="pm-timer" hidden></span>
+      <p class="patient-message" id="pm-message-auth" role="status" aria-live="polite" hidden></p>
     </div>
     <div id="pm-panel"<?= $patientSession ? '' : ' hidden' ?>>
       <p style="font-size:13.5px;margin-bottom:8px">واردشده با شماره: <b id="pm-mobile" dir="ltr"><?= $patientSession ? e(fa_digits($patientSession['mobile'])) : '' ?></b></p>
-      <div class="appt-list" id="pm-list"><p style="font-size:13px">در حال بارگذاری نوبت‌ها…</p></div>
+      <button type="button" class="btn ghost" id="pm-refresh">به‌روزرسانی نوبت‌ها</button>
+      <div class="appt-list" id="pm-list" aria-live="polite" aria-busy="false"><p style="font-size:13px">در حال بارگذاری نوبت‌ها…</p></div>
+      <div class="otp-done-actions" id="pm-pagination" hidden><button type="button" class="btn ghost" id="pm-prev">صفحه قبل</button><span id="pm-page"></span><button type="button" class="btn ghost" id="pm-next">صفحه بعد</button></div>
       <div class="otp-done-actions" style="margin-top:12px">
         <a href="#booking" class="btn" id="pm-go-book">رزرو نوبت جدید</a>
         <button type="button" class="btn ghost" id="pm-logout">خروج از حساب</button>
       </div>
     </div>
+    <p class="patient-message" id="pm-message" role="status" aria-live="polite" hidden></p>
   </div>
 </dialog>
 <?php endif; ?>
@@ -545,6 +552,7 @@ if ($instagram !== '') {
 
 <script src="assets/js/main.js" defer></script>
 <script src="assets/js/jalali.js" defer></script>
+<?php if ($otpEnabled): ?><script src="assets/js/patient.js" defer></script><?php endif; ?>
 <script src="assets/js/booking.js" defer></script>
 </body>
 </html>

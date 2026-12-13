@@ -11,9 +11,9 @@ if (!otp_is_enabled()) {
 if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
     $patient = otp_patient();
     if (!$patient) {
-        json_out(['ok' => true, 'logged_in' => false, 'patient' => null, 'appointments' => []]);
+        json_out(['ok' => true, 'logged_in' => false, 'patient' => null, 'appointments' => [], 'csrf' => csrf_token(), 'otp_pending' => otp_pending()]);
     }
-    $appointments = db_ready() ? otp_patient_appointments((string) $patient['mobile']) : [];
+    $dashboard = otp_patient_dashboard($patient['mobile'], query_int('page', 1));
     json_out([
         'ok'           => true,
         'logged_in'    => true,
@@ -22,8 +22,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET') {
             'mobile_fa' => fa_digits((string) $patient['mobile']),
             'name'      => (string) ($patient['name'] ?? ''),
         ],
-        'appointments' => $appointments,
-    ]);
+        'csrf' => csrf_token(),
+    ] + $dashboard);
 }
 
 if (!is_post()) {
@@ -35,7 +35,7 @@ if (!csrf_ok($input['csrf'] ?? '')) {
     json_out(['ok' => false, 'error' => 'نشست شما منقضی شده است. صفحه را دوباره بارگذاری کنید.'], 419);
 }
 
-$action = (string) ($input['action'] ?? '');
+$action = is_string($input['action'] ?? null) ? $input['action'] : '';
 if ($action === 'logout') {
     otp_patient_logout();
     json_out(['ok' => true, 'logged_in' => false, 'csrf' => csrf_token()]);
@@ -50,20 +50,14 @@ if ($action === 'cancel') {
     if (!db_ready()) {
         json_out(['ok' => false, 'error' => 'سرویس موقتاً در دسترس نیست.'], 503);
     }
-    $id = (int) ($input['id'] ?? 0);
-    $appointment = $id > 0 ? find_appointment($id) : null;
-    if (!$appointment || normalize_phone((string) $appointment['phone']) !== $patient['mobile']) {
-        json_out(['ok' => false, 'error' => 'نوبت پیدا نشد.'], 404);
-    }
-    if ($appointment['status'] !== 'pending') {
-        json_out(['ok' => false, 'error' => 'فقط نوبت‌های در انتظار تأیید را می‌توانید آنلاین لغو کنید؛ برای نوبت‌های تأییدشده با کلینیک تماس بگیرید.'], 422);
-    }
-    change_appointment_status($id, 'cancelled');
+    $id = filter_var($input['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    if ($id === false) json_out(['ok' => false, 'error' => 'نوبت پیدا نشد.'], 404);
+    $result = otp_patient_cancel($id, $patient['mobile']);
+    if (!$result['ok']) json_out(['ok' => false, 'error' => $result['error']], $result['code']);
     json_out([
         'ok'           => true,
-        'appointments' => otp_patient_appointments((string) $patient['mobile']),
         'message'      => 'نوبت شما لغو شد.',
-    ]);
+    ] + otp_patient_dashboard($patient['mobile'], is_scalar($input['page'] ?? null) ? max(1, (int) $input['page']) : 1));
 }
 
 json_out(['ok' => false, 'error' => 'درخواست نامعتبر است.'], 422);

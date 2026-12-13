@@ -80,7 +80,8 @@ Production-ready RTL Persian landing page + real appointment booking + admin pan
 - Phase A focused audit: DONE — fixed Tehran timezone consistency, service-duration slot guards, malformed JSON handling, login throttling, logout CSRF, and private-path hosting fallback.
 - Phase B Jalali: DONE — shared PHP/JS converters, admin Jalali pickers/filters/holidays, Persian timestamps and time controls, Saturday-first calendar and highlighted Fridays. PHP+JS each pass 73,414 round trips; 4,824 samples match. E2E 58/58.
 - Phase C launch upgrades: DONE — safe confirmation rendering, .ics download, service slot refresh/recovery, Jalali UTF-8 BOM CSV export, quick filters and creation timestamps; keyboard gallery, mobile overflow fixes and higher contrast controls. E2E 60/60, Chrome at 360/390/430/1280px, Lighthouse A11y/BP/SEO 100/100/100.
-- Phase D assistant: implementation and mock tests in progress; final validation and deployment package follow.
+- Phase D assistant, patient OTP/account and four-step installer: implemented; existing suites verify these features without rebuilding them.
+- Signed updater: file replacement, rollback of files/database, interrupted recovery and release packaging implemented. See `HOSTING-VERIFICATION.md` for release validation.
 - Three.js: intentionally skipped (kept the page light; revisit only if requested).
 
 ## Implemented notes
@@ -93,15 +94,15 @@ Production-ready RTL Persian landing page + real appointment booking + admin pan
 
 ## TODO (remaining, non-code)
 - [ ] Owner confirms TODO-CONFIRM items (address/phone/hours/coords/code/claims).
-- [ ] Replace assumed domain in `sitemap.xml`, `robots.txt`, `config.php`.
+- [x] Production domain `https://baghericlinic.com` in sitemap, robots, seed data and config template; installer writes private config.
 - [ ] Run `schema.sql`/installer against the real MySQL host once (staging check).
 - [ ] Wire `notify_new_appointment()` to the chosen SMS provider.
 - [ ] Replace sample gallery images/claims with owner-confirmed assets.
 
 ## Known issues / assumptions
-- Domain assumed `https://bagheri-clinic.ir/` for sitemap/canonical (edit after deploy).
+- Production domain: `https://baghericlinic.com/`; private local config is preserved and excluded from ZIP.
 - Official medical-council lookup unreachable; council code hidden until owner confirms. Candidate Google Maps listing (Sattar Khan, Tehran) recorded but not used in UI.
 - Reference images are generic/stock-like; owner supplied them; provenance recorded.
-- No SMS/payment/multi-doctor/blog (hooks only).
+- Patient login uses SMS OTP; appointment notifications remain a hook. No payment, multi-doctor or blog.
 - Application time is intentionally fixed to `Asia/Tehran`, regardless of the hosting account timezone; MySQL session timezone is set where the host permits it and timestamps are explicitly written by the application.
 - Test-only Playwright/Lighthouse dependencies are installed outside the repo; application deployment has no Node dependencies. Initial local performance score 85; static caching needs Apache/LiteSpeed rather than the PHP test server.

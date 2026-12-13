@@ -407,6 +407,15 @@ footer li.row .i{color:var(--accent);margin-top:6px}
 .appt-badge.pending{background:#fff4d6;color:#9a6b12}
 .appt-badge.done{background:#e7f4ed;color:#2e7d5b}
 .appt-badge.cancelled{background:#f2f2f2;color:#7a8188}
+.patient-message{font-size:13px;line-height:1.8;margin-top:10px;color:#246749;overflow-wrap:anywhere}
+.patient-message.error,.patient-error{color:#a52e2e}
+.patient-empty,.patient-loading,.patient-error,.patient-note{font-size:13px;line-height:1.8}
+.appt-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.appt-actions .btn{font-size:12px;padding:7px 12px}
+.patient-dialog button:disabled,.otp-box button:disabled{opacity:.65;cursor:wait}
+.patient-dialog .btn:focus-visible,.otp-box .btn:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+#pm-pagination{align-items:center;justify-content:space-between;font-size:13px}
+.otp-box [hidden],.patient-dialog [hidden]{display:none!important}
 .pending{display:inline-block;font-size:10.5px;font-weight:700;color:#9a6b12;background:#fff4d6;border-radius:6px;padding:1px 7px;vertical-align:middle;margin-inline-start:4px}
 .council-code{display:inline-block;margin-inline-start:10px;color:#9fd6d7}
 
@@ -417,7 +426,8 @@ footer li.row .i{color:var(--accent);margin-top:6px}
 .mobile-bar{display:none}
 @media(max-width:620px){
   .mobile-bar{display:grid;grid-template-columns:1fr 1.35fr;gap:10px;position:fixed;inset:auto 0 0 0;z-index:95;background:rgba(255,255,255,.94);backdrop-filter:blur(14px);border-top:1px solid var(--gray);padding:10px 12px calc(10px + env(safe-area-inset-bottom))}
-  .mobile-bar a{display:flex;align-items:center;justify-content:center;gap:8px;height:50px;border-radius:14px;font-weight:800;font-size:14.5px}
+  .mobile-bar:has(#patient-mobile-btn){grid-template-columns:1fr 1fr 1.35fr}
+  .mobile-bar a,.mobile-bar button{display:flex;align-items:center;justify-content:center;gap:8px;height:50px;border-radius:14px;font:800 14px 'Vazirmatn',Tahoma,sans-serif;cursor:pointer}
   .mb-call{border:1.5px solid var(--accent);color:var(--accent-d);background:#fff}
   .mb-book{background:var(--accent);color:#fff;box-shadow:0 8px 20px rgba(69,143,145,.35)}
   body{padding-bottom:78px}

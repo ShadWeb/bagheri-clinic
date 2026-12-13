@@ -5,10 +5,12 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
   const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true });
   const errors = [];
   const page = await browser.newPage();
+  // Map tiles are unrelated to these local layout checks and may be offline.
+  await page.route('https://*.tile.openstreetmap.org/**', route => route.fulfill({ contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j9S8AAAAASUVORK5CYII=', 'base64') }));
   page.on('pageerror', error => errors.push(error.message));
   for (const width of [360,390,430,1280]) {
     await page.setViewportSize({ width, height: 860 });
-    await page.goto(process.env.E2E_BASE_URL || 'http://localhost:8000');
+    await page.goto(process.env.E2E_BASE_URL || 'http://localhost:8000', { waitUntil: 'domcontentloaded' });
     await page.locator('#bk-date').click();
     await page.locator('.cal-day[data-date]:not([disabled])').first().click();
     await page.waitForFunction(() => !document.querySelector('#bk-slots .loading'));
@@ -32,13 +34,13 @@ const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
     }
   }
   if (process.env.E2E_ADMIN_PASS) {
-    await page.goto((process.env.E2E_BASE_URL || 'http://localhost:8000') + '/admin/login.php');
+    await page.goto((process.env.E2E_BASE_URL || 'http://localhost:8000') + '/admin/login.php', { waitUntil: 'domcontentloaded' });
     await page.locator('[name=username]').fill(process.env.E2E_ADMIN_USER || 'admin');
     await page.locator('[name=password]').fill(process.env.E2E_ADMIN_PASS);
     await Promise.all([page.waitForURL('**/admin/index.php'),page.locator('button[type=submit]').click()]);
     await page.setViewportSize({ width:360, height:860 });
     for (const route of ['index.php','appointments.php','settings.php','ai.php']) {
-      await page.goto((process.env.E2E_BASE_URL || 'http://localhost:8000') + '/admin/' + route);
+      await page.goto((process.env.E2E_BASE_URL || 'http://localhost:8000') + '/admin/' + route, { waitUntil: 'domcontentloaded' });
       if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)) throw Error(`Admin ${route} overflows`);
       if (await page.locator('input[type=date]').count()) throw Error('Gregorian date input is visible');
     }

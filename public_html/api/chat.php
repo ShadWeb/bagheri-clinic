@@ -33,7 +33,7 @@ if ($operation === 'confirm') {
         $patient = otp_patient();
         $proposalPhone = normalize_phone((string) ($proposal['data']['phone'] ?? ''));
         if (!$patient || $patient['mobile'] !== $proposalPhone) {
-            json_out(['ok' => false, 'otp_required' => true, 'error' => 'برای ثبت نهایی نوبت، ابتدا شماره موبایل خود را در فرم سایت با کد پیامکی تأیید کنید.'], 401);
+            json_out(['ok' => false, 'otp_required' => true, 'mobile' => $proposalPhone, 'error' => 'برای ثبت نهایی نوبت، ابتدا شماره موبایل کارت را با کد پیامکی تأیید کنید.'], 401);
         }
     }
     // Only the immutable session snapshot is booked. Never accept patient
@@ -118,7 +118,7 @@ if ($action['type'] === 'propose_booking') {
         $data['name'] = $validated['name']; $data['phone'] = $validated['phone'];
         $token = bin2hex(random_bytes(24));
         $proposalPublic = [
-            'token' => $token, 'name' => $data['name'], 'phone_fa' => fa_digits($data['phone']),
+            'token' => $token, 'name' => $data['name'], 'phone' => $data['phone'], 'phone_fa' => fa_digits($data['phone']),
             'service' => $validated['service']['title'], 'date_fa' => fa_date($data['date'], true),
             'weekday_fa' => fa_weekday((int) (new DateTimeImmutable($data['date'], clinic_tz()))->format('w')),
             'time_fa' => fa_digits($data['time']),

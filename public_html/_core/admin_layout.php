@@ -11,6 +11,7 @@ function admin_nav_items(): array
         'services.php'     => 'خدمات',
         'settings.php'     => 'تنظیمات',
         'ai.php'           => 'دستیار',
+        'updates.php'      => 'به‌روزرسانی سیستم',
         'password.php'     => 'رمز عبور',
     ];
 }

@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-12 — 1.1.0 deployment completion
+- Fixed updater replacement of the executing PHP page on Windows, retaining atomic file replacement on Linux.
+- Set final permissions before replacement, preserve existing permissions, flush writes and reject unreadable staging files.
+- Restore the Cloudflare proxy and newly created directories during rollback; protect completed job journals and signed staging metadata.
+- Allow existing unexpired admin sessions to recover interrupted MySQL restores using the verified private backup.
+- Added Linux Apache/MariaDB integration fixtures with a restricted database account, open_basedir and disabled process functions.
+- Set production defaults to `https://baghericlinic.com` and added signed ZIP verification with Linux file modes, source parity and private-file exclusions.
+
 ## 2026-12-09
 - Fixed booking slot generation to reserve the full selected service duration, including break and booked-interval overlap checks.
 - Forced application and explicit database timestamp handling to `Asia/Tehran`.

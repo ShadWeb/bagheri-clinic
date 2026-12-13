@@ -134,7 +134,7 @@ function ai_request(array $messages, ?int $maxTokens = null): array
     $response = curl_exec($curl);
     $code = (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
     $curlError = curl_errno($curl);
-    curl_close($curl);
+    unset($curl);
     if ($response === false || $curlError !== 0) {
         return ['ok' => false, 'timeout' => $curlError === CURLE_OPERATION_TIMEDOUT, 'error' => 'ارتباط با دستیار برقرار نشد. کمی بعد دوباره تلاش کنید.'];
     }
